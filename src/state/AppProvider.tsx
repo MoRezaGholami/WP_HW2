@@ -9,6 +9,7 @@ import {
 } from 'react'
 import { cardsForDeck, countDueCards } from '@/domain/due'
 import { createId } from '@/domain/ids'
+import { reviewFlashcard, type LeitnerTransition } from '@/domain/leitner'
 import {
   assertDeckExists,
   normalizeName,
@@ -20,6 +21,9 @@ import type { AppData, AppSettings, Deck, Flashcard } from '@/types'
 import { createEmptyAppData } from '@/types'
 
 export type ActionResult = { ok: true } | { ok: false; message: string }
+export type ReviewResult =
+  | { ok: true; transition: LeitnerTransition; card: Flashcard }
+  | { ok: false; message: string }
 
 interface DeckSummary extends Deck {
   totalCards: number
@@ -40,6 +44,7 @@ interface AppContextValue {
   createCard: (deckId: string, question: string, answer: string) => ActionResult & { cardId?: string }
   updateCard: (cardId: string, question: string, answer: string) => ActionResult
   deleteCard: (cardId: string) => ActionResult
+  reviewCard: (cardId: string, correct: boolean, at?: Date) => ReviewResult
   updateSettings: (patch: Partial<AppSettings>) => void
 }
 
@@ -291,6 +296,33 @@ export function AppProvider({ children }: { children: ReactNode }) {
     [data.cards],
   )
 
+  const reviewCard = useCallback(
+    (cardId: string, correct: boolean, at: Date = new Date()): ReviewResult => {
+      const existing = data.cards.find((card) => card.id === cardId)
+      if (!existing) {
+        return { ok: false, message: 'کارت پیدا نشد.' }
+      }
+
+      const { card, transition } = reviewFlashcard(
+        existing,
+        correct,
+        { useMinuteIntervals: data.settings.useMinuteIntervals },
+        at,
+      )
+
+      setData((prev) => ({
+        ...prev,
+        cards: prev.cards.map((item) => (item.id === cardId ? card : item)),
+        decks: prev.decks.map((deck) =>
+          deck.id === existing.deckId ? { ...deck, updatedAt: card.updatedAt } : deck,
+        ),
+      }))
+
+      return { ok: true, transition, card }
+    },
+    [data.cards, data.settings.useMinuteIntervals],
+  )
+
   const updateSettings = useCallback((patch: Partial<AppSettings>) => {
     setData((prev) => ({
       ...prev,
@@ -316,6 +348,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
       createCard,
       updateCard,
       deleteCard,
+      reviewCard,
       updateSettings,
     }),
     [
@@ -332,6 +365,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
       createCard,
       updateCard,
       deleteCard,
+      reviewCard,
       updateSettings,
     ],
   )

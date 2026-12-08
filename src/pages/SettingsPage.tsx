@@ -1,8 +1,13 @@
 import { StorageBanner } from '@/components/StorageBanner'
+import { BOX_INTERVALS, nextBoxOnAnswer } from '@/domain/leitner'
 import { useApp } from '@/state/AppProvider'
+import type { BoxNumber } from '@/types'
+
+const BOXES: BoxNumber[] = [1, 2, 3, 4, 5]
 
 export function SettingsPage() {
   const { ready, data, updateSettings } = useApp()
+  const unit = data.settings.useMinuteIntervals ? 'دقیقه' : 'روز'
 
   if (!ready) {
     return (
@@ -47,6 +52,49 @@ export function SettingsPage() {
             onChange={(event) => updateSettings({ defaultTimedMode: event.target.checked })}
           />
         </label>
+      </div>
+
+      <div className="surface stack">
+        <h2 style={{ margin: 0, fontSize: 'var(--font-size-lg)' }}>جدول جعبه لایتنر</h2>
+        <p className="muted" style={{ margin: 0 }}>
+          واحد فعلی فاصله: {unit}
+        </p>
+        <div style={{ overflowX: 'auto' }}>
+          <table style={{ width: '100%', borderCollapse: 'collapse', textAlign: 'center' }}>
+            <thead>
+              <tr>
+                <th style={{ padding: '0.5rem', borderBottom: '1px solid var(--color-border)' }}>
+                  جعبه فعلی
+                </th>
+                <th style={{ padding: '0.5rem', borderBottom: '1px solid var(--color-border)' }}>
+                  پاسخ درست
+                </th>
+                <th style={{ padding: '0.5rem', borderBottom: '1px solid var(--color-border)' }}>
+                  پاسخ غلط
+                </th>
+              </tr>
+            </thead>
+            <tbody>
+              {BOXES.map((box) => {
+                const correctBox = nextBoxOnAnswer(box, true)
+                const incorrectBox = nextBoxOnAnswer(box, false)
+                return (
+                  <tr key={box}>
+                    <td style={{ padding: '0.5rem', borderBottom: '1px solid var(--color-border)' }}>
+                      {box} ({BOX_INTERVALS[box]} {unit})
+                    </td>
+                    <td style={{ padding: '0.5rem', borderBottom: '1px solid var(--color-border)' }}>
+                      جعبه {correctBox} / فاصله {BOX_INTERVALS[correctBox]}
+                    </td>
+                    <td style={{ padding: '0.5rem', borderBottom: '1px solid var(--color-border)' }}>
+                      جعبه {incorrectBox} / فاصله {BOX_INTERVALS[incorrectBox]}
+                    </td>
+                  </tr>
+                )
+              })}
+            </tbody>
+          </table>
+        </div>
       </div>
     </section>
   )
