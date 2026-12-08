@@ -7,22 +7,25 @@ import { NotFoundPage } from '@/pages/NotFoundPage'
 import { SessionResultPage } from '@/pages/SessionResultPage'
 import { SettingsPage } from '@/pages/SettingsPage'
 import { StudyPage } from '@/pages/StudyPage'
+import { AppProvider } from '@/state/AppProvider'
 
 export default function App() {
   return (
-    <BrowserRouter>
-      <Routes>
-        <Route element={<Layout />}>
-          <Route index element={<DecksPage />} />
-          <Route path="decks/:deckId" element={<DeckDetailPage />} />
-          <Route path="decks/:deckId/study" element={<StudyPage />} />
-          <Route path="decks/:deckId/result" element={<SessionResultPage />} />
-          <Route path="cards" element={<AllCardsPage />} />
-          <Route path="settings" element={<SettingsPage />} />
-          <Route path="home" element={<Navigate to="/" replace />} />
-          <Route path="*" element={<NotFoundPage />} />
-        </Route>
-      </Routes>
-    </BrowserRouter>
+    <AppProvider>
+      <BrowserRouter>
+        <Routes>
+          <Route element={<Layout />}>
+            <Route index element={<DecksPage />} />
+            <Route path="decks/:deckId" element={<DeckDetailPage />} />
+            <Route path="decks/:deckId/study" element={<StudyPage />} />
+            <Route path="decks/:deckId/result" element={<SessionResultPage />} />
+            <Route path="cards" element={<AllCardsPage />} />
+            <Route path="settings" element={<SettingsPage />} />
+            <Route path="home" element={<Navigate to="/" replace />} />
+            <Route path="*" element={<NotFoundPage />} />
+          </Route>
+        </Routes>
+      </BrowserRouter>
+    </AppProvider>
   )
 }
