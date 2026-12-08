@@ -44,7 +44,7 @@ export function SettingsPage() {
           <span>
             شروع جلسه به‌صورت زمان‌دار
             <br />
-            <span className="muted">پیش‌فرض برای جلسات بعدی (منطق کامل در فاز بعد).</span>
+            <span className="muted">اگر از لینک معمولی وارد شوید، پیش‌فرض زمان‌دار باشد (۱۵ ثانیه برای هر کارت).</span>
           </span>
           <input
             type="checkbox"

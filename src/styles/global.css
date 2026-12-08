@@ -251,6 +251,12 @@ img {
   font-size: var(--font-size-sm);
 }
 
+.badge-warning {
+  background: rgb(183 121 31 / 18%);
+  color: var(--color-warning);
+  font-weight: 600;
+}
+
 .study-card {
   min-height: 16rem;
   display: grid;

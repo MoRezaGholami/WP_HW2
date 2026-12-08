@@ -105,9 +105,16 @@ export function DeckDetailPage() {
             <span className="badge">سررسید: {dueCount}</span>
           </div>
         </div>
-        <Link className="btn" to={`/decks/${deckId}/study`}>
-          {hasActiveSession ? 'ادامه جلسه' : 'شروع مطالعه'}
-        </Link>
+        <div className="row">
+          <Link className="btn" to={`/decks/${deckId}/study?mode=normal`}>
+            {hasActiveSession ? 'ادامه جلسه' : 'شروع مطالعه'}
+          </Link>
+          {hasActiveSession ? null : (
+            <Link className="btn btn-accent" to={`/decks/${deckId}/study?mode=timed`}>
+              شروع زمان‌دار
+            </Link>
+          )}
+        </div>
       </div>
 
       <form className="surface stack" onSubmit={handleSubmit}>

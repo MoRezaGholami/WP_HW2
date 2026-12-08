@@ -1,11 +1,21 @@
-import { useEffect, useMemo, useRef, useState } from 'react'
-import { Link, useNavigate, useParams } from 'react-router-dom'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { Link, useNavigate, useParams, useSearchParams } from 'react-router-dom'
 import { StorageBanner } from '@/components/StorageBanner'
 import { formatReviewTime, getCurrentCardId } from '@/domain/session'
+import { useCardTimer } from '@/hooks/useCardTimer'
 import { useApp } from '@/state/AppProvider'
+import type { StudyMode } from '@/types'
+
+function resolveModeParam(value: string | null, fallbackTimed: boolean): StudyMode | undefined {
+  if (value === 'timed' || value === 'normal') {
+    return value
+  }
+  return fallbackTimed ? 'timed' : 'normal'
+}
 
 export function StudyPage() {
   const { deckId = '' } = useParams()
+  const [searchParams] = useSearchParams()
   const navigate = useNavigate()
   const {
     ready,
@@ -28,16 +38,39 @@ export function StudyPage() {
   const session =
     data.activeSession && data.activeSession.deckId === deckId ? data.activeSession : null
 
+  const currentCardId = session ? getCurrentCardId(session) : null
+
   const currentCard = useMemo(() => {
-    if (!session) {
+    if (!currentCardId) {
       return null
     }
-    const cardId = getCurrentCardId(session)
-    if (!cardId) {
-      return null
+    return data.cards.find((card) => card.id === currentCardId) ?? null
+  }, [data.cards, currentCardId])
+
+  const finishIfNeeded = useCallback(
+    (finished: boolean | undefined) => {
+      if (finished) {
+        navigate(`/decks/${deckId}/result`, { replace: true })
+      }
+    },
+    [deckId, navigate],
+  )
+
+  const handleTimeout = useCallback(() => {
+    const result = answerCurrent(false, true)
+    if (!result.ok) {
+      setActionError(result.message)
+      return
     }
-    return data.cards.find((card) => card.id === cardId) ?? null
-  }, [data.cards, session])
+    setActionError(null)
+    finishIfNeeded(result.finished)
+  }, [answerCurrent, finishIfNeeded])
+
+  const timer = useCardTimer({
+    enabled: Boolean(session && session.mode === 'timed' && currentCardId),
+    cardId: session?.mode === 'timed' ? currentCardId : null,
+    onTimeout: handleTimeout,
+  })
 
   useEffect(() => {
     if (!ready || !deckId) {
@@ -45,7 +78,11 @@ export function StudyPage() {
     }
 
     setBooting(true)
-    const result = startSessionRef.current(deckId)
+    const mode = resolveModeParam(
+      searchParams.get('mode'),
+      data.settings.defaultTimedMode,
+    )
+    const result = startSessionRef.current(deckId, mode)
     if (!result.ok) {
       setBootError(result.message)
       setNearestReviewAt(result.nearestReviewAt ?? null)
@@ -56,7 +93,7 @@ export function StudyPage() {
     setBootError(null)
     setNearestReviewAt(null)
     setBooting(false)
-  }, [ready, deckId])
+  }, [ready, deckId, searchParams, data.settings.defaultTimedMode])
 
   function handleReveal() {
     const result = revealCurrentAnswer()
@@ -68,15 +105,17 @@ export function StudyPage() {
   }
 
   function handleAnswer(correct: boolean) {
-    const result = answerCurrent(correct)
+    if (session?.mode === 'timed' && !timer.tryLock()) {
+      return
+    }
+
+    const result = answerCurrent(correct, false)
     if (!result.ok) {
       setActionError(result.message)
       return
     }
     setActionError(null)
-    if (result.finished) {
-      navigate(`/decks/${deckId}/result`, { replace: true })
-    }
+    finishIfNeeded(result.finished)
   }
 
   function handleEarlyEnd() {
@@ -86,6 +125,7 @@ export function StudyPage() {
     if (!confirmed) {
       return
     }
+    timer.lock()
     const result = endSession()
     if (!result.ok) {
       setActionError(result.message)
@@ -138,6 +178,7 @@ export function StudyPage() {
   const total = session.cardIds.length
   const answered = session.answers.length
   const remaining = total - answered
+  const timed = session.mode === 'timed'
 
   return (
     <section className="page">
@@ -152,7 +193,12 @@ export function StudyPage() {
             <span className="badge">درست: {session.correctCount}</span>
             <span className="badge">غلط: {session.incorrectCount}</span>
             <span className="badge">باقی‌مانده: {remaining}</span>
-            {session.mode === 'timed' ? <span className="badge">زمان‌دار</span> : null}
+            {timed ? <span className="badge">زمان‌دار</span> : null}
+            {timed ? (
+              <span className={`badge ${timer.isWarning ? 'badge-warning' : ''}`}>
+                زمان: {timer.remainingSec}ث
+              </span>
+            ) : null}
           </div>
         </div>
         <button type="button" className="btn btn-secondary" onClick={handleEarlyEnd}>
@@ -160,7 +206,7 @@ export function StudyPage() {
         </button>
       </div>
 
-      <div className="surface study-card">
+      <div className={`surface study-card ${timed && timer.isWarning ? 'warning' : ''}`}>
         <p className="muted" style={{ marginTop: 0 }}>
           {session.phase === 'question' ? 'سؤال' : 'پاسخ'}
         </p>
