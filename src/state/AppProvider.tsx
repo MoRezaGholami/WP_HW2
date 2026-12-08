@@ -17,7 +17,14 @@ import {
   validateDeckName,
 } from '@/domain/validation'
 import { loadAppData, saveAppData } from '@/storage/localStorage'
-import type { AppData, AppSettings, Deck, Flashcard } from '@/types'
+import {
+  applyAnswer,
+  applyEarlyEnd,
+  applyReveal,
+  startOrResumeSession,
+  type SessionStartResult,
+} from '@/state/sessionActions'
+import type { AppData, AppSettings, Deck, Flashcard, StudyMode } from '@/types'
 import { createEmptyAppData } from '@/types'
 
 export type ActionResult = { ok: true } | { ok: false; message: string }
@@ -45,6 +52,10 @@ interface AppContextValue {
   updateCard: (cardId: string, question: string, answer: string) => ActionResult
   deleteCard: (cardId: string) => ActionResult
   reviewCard: (cardId: string, correct: boolean, at?: Date) => ReviewResult
+  startSession: (deckId: string, mode?: StudyMode) => SessionStartResult
+  revealCurrentAnswer: () => ActionResult
+  answerCurrent: (correct: boolean, timedOut?: boolean) => ActionResult & { finished?: boolean }
+  endSession: () => ActionResult
   updateSettings: (patch: Partial<AppSettings>) => void
 }
 
@@ -323,6 +334,68 @@ export function AppProvider({ children }: { children: ReactNode }) {
     [data.cards, data.settings.useMinuteIntervals],
   )
 
+  const startSession = useCallback(
+    (deckId: string, mode?: StudyMode): SessionStartResult => {
+      const resolvedMode = mode ?? (data.settings.defaultTimedMode ? 'timed' : 'normal')
+      const result = startOrResumeSession(data, deckId, resolvedMode)
+      if (!result.ok) {
+        return result
+      }
+      if (!result.resumed) {
+        setData((prev) => ({
+          ...prev,
+          activeSession: result.session,
+          lastResult: null,
+        }))
+      }
+      return result
+    },
+    [data],
+  )
+
+  const revealCurrentAnswer = useCallback((): ActionResult => {
+    let outcome: ActionResult = { ok: true }
+    setData((prev) => {
+      const next = applyReveal(prev)
+      if ('error' in next) {
+        outcome = { ok: false, message: next.error }
+        return prev
+      }
+      return next
+    })
+    return outcome
+  }, [])
+
+  const answerCurrent = useCallback(
+    (correct: boolean, timedOut = false): ActionResult & { finished?: boolean } => {
+      let outcome: ActionResult & { finished?: boolean } = { ok: true, finished: false }
+      setData((prev) => {
+        const next = applyAnswer(prev, correct, timedOut)
+        if ('error' in next) {
+          outcome = { ok: false, message: next.error }
+          return prev
+        }
+        outcome = { ok: true, finished: next.activeSession === null }
+        return next
+      })
+      return outcome
+    },
+    [],
+  )
+
+  const endSession = useCallback((): ActionResult => {
+    let outcome: ActionResult = { ok: true }
+    setData((prev) => {
+      const next = applyEarlyEnd(prev)
+      if ('error' in next) {
+        outcome = { ok: false, message: next.error }
+        return prev
+      }
+      return next
+    })
+    return outcome
+  }, [])
+
   const updateSettings = useCallback((patch: Partial<AppSettings>) => {
     setData((prev) => ({
       ...prev,
@@ -349,6 +422,10 @@ export function AppProvider({ children }: { children: ReactNode }) {
       updateCard,
       deleteCard,
       reviewCard,
+      startSession,
+      revealCurrentAnswer,
+      answerCurrent,
+      endSession,
       updateSettings,
     }),
     [
@@ -366,6 +443,10 @@ export function AppProvider({ children }: { children: ReactNode }) {
       updateCard,
       deleteCard,
       reviewCard,
+      startSession,
+      revealCurrentAnswer,
+      answerCurrent,
+      endSession,
       updateSettings,
     ],
   )

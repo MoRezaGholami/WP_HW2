@@ -7,9 +7,11 @@ import type { Flashcard } from '@/types'
 
 export function DeckDetailPage() {
   const { deckId = '' } = useParams()
-  const { ready, getDeck, getDeckCards, createCard, updateCard, deleteCard } = useApp()
+  const { ready, data, getDeck, getDeckCards, createCard, updateCard, deleteCard } = useApp()
   const deck = getDeck(deckId)
   const cards = getDeckCards(deckId)
+  const hasActiveSession =
+    data.activeSession?.deckId === deckId && data.activeSession.phase !== 'finished'
 
   const [question, setQuestion] = useState('')
   const [answer, setAnswer] = useState('')
@@ -103,6 +105,9 @@ export function DeckDetailPage() {
             <span className="badge">سررسید: {dueCount}</span>
           </div>
         </div>
+        <Link className="btn" to={`/decks/${deckId}/study`}>
+          {hasActiveSession ? 'ادامه جلسه' : 'شروع مطالعه'}
+        </Link>
       </div>
 
       <form className="surface stack" onSubmit={handleSubmit}>
