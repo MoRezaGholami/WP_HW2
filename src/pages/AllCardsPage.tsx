@@ -1,5 +1,6 @@
 import { useMemo, useRef, useState, type ChangeEvent } from 'react'
 import { Link } from 'react-router-dom'
+import { StatusPanel } from '@/components/StatusPanel'
 import { StorageBanner } from '@/components/StorageBanner'
 import { filterCards, type DueFilter } from '@/domain/filterCards'
 import { useApp } from '@/state/AppProvider'
@@ -61,7 +62,7 @@ export function AllCardsPage() {
   if (!ready) {
     return (
       <section className="page">
-        <div className="surface loading-state">در حال بارگذاری...</div>
+        <StatusPanel kind="loading" title="بارگذاری کارت‌ها" />
       </section>
     )
   }
@@ -115,29 +116,37 @@ export function AllCardsPage() {
       </div>
 
       {error ? <p className="error-text">{error}</p> : null}
-      {message ? <p className="muted">{message}</p> : null}
+      {message ? <p className="success-text">{message}</p> : null}
 
       {data.cards.length === 0 ? (
-        <div className="surface empty-state">
-          <p>هنوز کارتی وجود ندارد.</p>
-          <Link className="btn" to="/">
-            ساخت مجموعه
-          </Link>
-        </div>
+        <StatusPanel
+          kind="empty"
+          title="هنوز کارتی وجود ندارد"
+          actions={
+            <Link className="btn" to="/">
+              ساخت مجموعه
+            </Link>
+          }
+        />
       ) : visible.length === 0 ? (
-        <div className="surface empty-state">
-          <p>با این جستجو و فیلتر نتیجه‌ای پیدا نشد.</p>
-          <button
-            type="button"
-            className="btn btn-secondary"
-            onClick={() => {
-              setQuery('')
-              setDueFilter('all')
-            }}
-          >
-            پاک کردن فیلتر
-          </button>
-        </div>
+        <StatusPanel
+          kind="empty"
+          title="نتیجه‌ای پیدا نشد"
+          actions={
+            <button
+              type="button"
+              className="btn btn-secondary"
+              onClick={() => {
+                setQuery('')
+                setDueFilter('all')
+              }}
+            >
+              پاک کردن فیلتر
+            </button>
+          }
+        >
+          <p>جستجو و فیلتر را عوض کنید یا پاک کنید.</p>
+        </StatusPanel>
       ) : (
         <ul className="list" style={{ listStyle: 'none', padding: 0, margin: 0 }}>
           {visible.map(({ card, deckName, due }) => (

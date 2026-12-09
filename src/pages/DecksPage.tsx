@@ -1,5 +1,6 @@
 import { useState, type FormEvent } from 'react'
 import { Link } from 'react-router-dom'
+import { StatusPanel } from '@/components/StatusPanel'
 import { StorageBanner } from '@/components/StorageBanner'
 import { useApp } from '@/state/AppProvider'
 
@@ -60,7 +61,7 @@ export function DecksPage() {
   if (!ready) {
     return (
       <section className="page">
-        <div className="surface loading-state">در حال بارگذاری...</div>
+        <StatusPanel kind="loading" title="بارگذاری مجموعه‌ها" />
       </section>
     )
   }
@@ -89,10 +90,9 @@ export function DecksPage() {
       </form>
 
       {decks.length === 0 ? (
-        <div className="surface empty-state">
-          <p>هنوز مجموعه‌ای ندارید.</p>
+        <StatusPanel kind="empty" title="هنوز مجموعه‌ای ندارید">
           <p className="muted">اولین مجموعه را از فرم بالا بسازید.</p>
-        </div>
+        </StatusPanel>
       ) : (
         <ul className="list" style={{ listStyle: 'none', padding: 0, margin: 0 }}>
           {decks.map((deck) => (

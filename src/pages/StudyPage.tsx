@@ -1,8 +1,9 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { Link, useNavigate, useParams, useSearchParams } from 'react-router-dom'
+import { StatusPanel } from '@/components/StatusPanel'
 import { StorageBanner } from '@/components/StorageBanner'
 import { formatReviewTime, getCurrentCardId } from '@/domain/session'
-import { useCardTimer } from '@/hooks/useCardTimer'
+import { CARD_TIMER_SECONDS, useCardTimer } from '@/hooks/useCardTimer'
 import { useApp } from '@/state/AppProvider'
 import type { StudyMode } from '@/types'
 
@@ -136,41 +137,53 @@ export function StudyPage() {
 
   if (!ready || booting) {
     return (
-      <section className="page">
-        <div className="surface loading-state">در حال آماده‌سازی جلسه...</div>
+      <section className="page page--study">
+        <StatusPanel kind="loading" title="آماده‌سازی جلسه">
+          <p>در حال بارگذاری کارت‌های سررسیدشده...</p>
+        </StatusPanel>
       </section>
     )
   }
 
   if (!deck) {
     return (
-      <section className="page">
-        <div className="surface error-state">
-          <h1>مجموعه پیدا نشد</h1>
-          <Link className="btn" to="/">
-            بازگشت
-          </Link>
-        </div>
+      <section className="page page--study">
+        <StatusPanel
+          kind="error"
+          title="مجموعه پیدا نشد"
+          actions={
+            <Link className="btn" to="/">
+              بازگشت
+            </Link>
+          }
+        >
+          <p>ممکن است مجموعه حذف شده باشد.</p>
+        </StatusPanel>
       </section>
     )
   }
 
   if (bootError || !session || !currentCard) {
     return (
-      <section className="page">
+      <section className="page page--study">
         <StorageBanner />
         <div className="page-header">
           <h1>جلسه مطالعه — {deck.name}</h1>
         </div>
-        <div className="surface empty-state stack">
+        <StatusPanel
+          kind="empty"
+          title="جلسه‌ای شروع نشد"
+          actions={
+            <Link className="btn" to={`/decks/${deckId}`}>
+              بازگشت به مجموعه
+            </Link>
+          }
+        >
           <p>{bootError ?? 'جلسه‌ای برای نمایش نیست.'}</p>
           {nearestReviewAt ? (
             <p className="muted">نزدیک‌ترین مرور بعدی: {formatReviewTime(nearestReviewAt)}</p>
           ) : null}
-          <Link className="btn" to={`/decks/${deckId}`}>
-            بازگشت به مجموعه
-          </Link>
-        </div>
+        </StatusPanel>
       </section>
     )
   }
@@ -180,8 +193,13 @@ export function StudyPage() {
   const remaining = total - answered
   const timed = session.mode === 'timed'
 
+  const timerPercent = Math.max(
+    0,
+    Math.min(100, (timer.remainingMs / (CARD_TIMER_SECONDS * 1000)) * 100),
+  )
+
   return (
-    <section className="page">
+    <section className="page page--study">
       <StorageBanner />
       <div className="page-header">
         <div className="stack">
@@ -194,11 +212,6 @@ export function StudyPage() {
             <span className="badge">غلط: {session.incorrectCount}</span>
             <span className="badge">باقی‌مانده: {remaining}</span>
             {timed ? <span className="badge">زمان‌دار</span> : null}
-            {timed ? (
-              <span className={`badge ${timer.isWarning ? 'badge-warning' : ''}`}>
-                زمان: {timer.remainingSec}ث
-              </span>
-            ) : null}
           </div>
         </div>
         <button type="button" className="btn btn-secondary" onClick={handleEarlyEnd}>
@@ -206,36 +219,62 @@ export function StudyPage() {
         </button>
       </div>
 
-      <div className={`surface study-card ${timed && timer.isWarning ? 'warning' : ''}`}>
-        <p className="muted" style={{ marginTop: 0 }}>
-          {session.phase === 'question' ? 'سؤال' : 'پاسخ'}
-        </p>
-        <p style={{ marginBottom: 0, whiteSpace: 'pre-wrap' }}>
-          {session.phase === 'question' ? currentCard.question : currentCard.answer}
-        </p>
-        {session.phase === 'answer' ? (
-          <p className="muted" style={{ marginTop: '1rem', whiteSpace: 'pre-wrap' }}>
-            سؤال: {currentCard.question}
+      {timed ? (
+        <div className="study-timer">
+          <div className="row" style={{ justifyContent: 'space-between' }}>
+            <span className="muted">زمان باقی‌مانده</span>
+            <span className={`badge ${timer.isWarning ? 'badge-warning' : ''}`}>
+              {timer.remainingSec}ث
+            </span>
+          </div>
+          <div
+            className={`study-timer-bar ${timer.isWarning ? 'is-warning' : ''}`}
+            aria-hidden="true"
+          >
+            <span style={{ width: `${timerPercent}%` }} />
+          </div>
+        </div>
+      ) : null}
+
+      <div
+        className={[
+          'surface',
+          'study-card',
+          session.phase === 'answer' ? 'is-answer' : '',
+          timed && timer.isWarning ? 'warning' : '',
+        ]
+          .filter(Boolean)
+          .join(' ')}
+      >
+        <div className="stack" style={{ justifyItems: 'center' }}>
+          <p className="muted study-card-label">
+            {session.phase === 'question' ? 'سؤال' : 'پاسخ'}
           </p>
-        ) : null}
+          <p className="study-card-body">
+            {session.phase === 'question' ? currentCard.question : currentCard.answer}
+          </p>
+          {session.phase === 'answer' ? (
+            <p className="muted study-card-meta">سؤال: {currentCard.question}</p>
+          ) : null}
+        </div>
       </div>
 
       {actionError ? <p className="error-text">{actionError}</p> : null}
 
-      <div className="row">
+      <div className="study-actions">
         {session.phase === 'question' ? (
-          <button type="button" className="btn" onClick={handleReveal}>
+          <button type="button" className="btn btn-block" onClick={handleReveal}>
             نمایش پاسخ
           </button>
         ) : (
-          <>
+          <div className="row">
             <button type="button" className="btn" onClick={() => handleAnswer(true)}>
               بلد بودم
             </button>
             <button type="button" className="btn btn-accent" onClick={() => handleAnswer(false)}>
               بلد نبودم
             </button>
-          </>
+          </div>
         )}
       </div>
     </section>
