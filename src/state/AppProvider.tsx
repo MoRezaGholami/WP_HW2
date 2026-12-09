@@ -16,6 +16,7 @@ import {
   validateCardFields,
   validateDeckName,
 } from '@/domain/validation'
+import { parseImportJson, serializeExport } from '@/storage/importExport'
 import { loadAppData, saveAppData } from '@/storage/localStorage'
 import {
   applyAnswer,
@@ -56,6 +57,8 @@ interface AppContextValue {
   revealCurrentAnswer: () => ActionResult
   answerCurrent: (correct: boolean, timedOut?: boolean) => ActionResult & { finished?: boolean }
   endSession: () => ActionResult
+  exportJson: () => string
+  importJson: (text: string) => ActionResult
   updateSettings: (patch: Partial<AppSettings>) => void
 }
 
@@ -396,6 +399,26 @@ export function AppProvider({ children }: { children: ReactNode }) {
     return outcome
   }, [])
 
+  const exportJson = useCallback(() => serializeExport(data), [data])
+
+  const importJson = useCallback((text: string): ActionResult => {
+    const parsed = parseImportJson(text)
+    if (!parsed.ok) {
+      return { ok: false, message: parsed.message }
+    }
+
+    setData((prev) => ({
+      ...prev,
+      decks: parsed.decks,
+      cards: parsed.cards,
+      clozeSources: parsed.clozeSources,
+      activeSession: null,
+      lastResult: null,
+    }))
+
+    return { ok: true }
+  }, [])
+
   const updateSettings = useCallback((patch: Partial<AppSettings>) => {
     setData((prev) => ({
       ...prev,
@@ -426,6 +449,8 @@ export function AppProvider({ children }: { children: ReactNode }) {
       revealCurrentAnswer,
       answerCurrent,
       endSession,
+      exportJson,
+      importJson,
       updateSettings,
     }),
     [
@@ -447,6 +472,8 @@ export function AppProvider({ children }: { children: ReactNode }) {
       revealCurrentAnswer,
       answerCurrent,
       endSession,
+      exportJson,
+      importJson,
       updateSettings,
     ],
   )
