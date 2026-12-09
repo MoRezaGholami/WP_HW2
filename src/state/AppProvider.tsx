@@ -7,6 +7,7 @@ import {
   useState,
   type ReactNode,
 } from 'react'
+import { syncClozeSource } from '@/domain/cloze'
 import { cardsForDeck, countDueCards } from '@/domain/due'
 import { createId } from '@/domain/ids'
 import { reviewFlashcard, type LeitnerTransition } from '@/domain/leitner'
@@ -25,7 +26,7 @@ import {
   startOrResumeSession,
   type SessionStartResult,
 } from '@/state/sessionActions'
-import type { AppData, AppSettings, Deck, Flashcard, StudyMode } from '@/types'
+import type { AppData, AppSettings, ClozeSource, Deck, Flashcard, StudyMode } from '@/types'
 import { createEmptyAppData } from '@/types'
 
 export type ActionResult = { ok: true } | { ok: false; message: string }
@@ -52,6 +53,10 @@ interface AppContextValue {
   createCard: (deckId: string, question: string, answer: string) => ActionResult & { cardId?: string }
   updateCard: (cardId: string, question: string, answer: string) => ActionResult
   deleteCard: (cardId: string) => ActionResult
+  getClozeSourcesForDeck: (deckId: string) => ClozeSource[]
+  createCloze: (deckId: string, text: string) => ActionResult & { sourceId?: string }
+  updateCloze: (sourceId: string, text: string) => ActionResult
+  deleteCloze: (sourceId: string) => ActionResult
   reviewCard: (cardId: string, correct: boolean, at?: Date) => ReviewResult
   startSession: (deckId: string, mode?: StudyMode) => SessionStartResult
   revealCurrentAnswer: () => ActionResult
@@ -295,9 +300,17 @@ export function AppProvider({ children }: { children: ReactNode }) {
           }
         }
 
+        const clozeSources = prev.clozeSources.filter((source) => {
+          if (!existing.cloze || source.id !== existing.cloze.sourceId) {
+            return true
+          }
+          return nextCards.some((card) => card.cloze?.sourceId === source.id)
+        })
+
         return {
           ...prev,
           cards: nextCards,
+          clozeSources,
           decks: prev.decks.map((deck) =>
             deck.id === existing.deckId ? { ...deck, updatedAt: timestamp } : deck,
           ),
@@ -308,6 +321,154 @@ export function AppProvider({ children }: { children: ReactNode }) {
       return { ok: true }
     },
     [data.cards],
+  )
+
+  const getClozeSourcesForDeck = useCallback(
+    (deckId: string) => data.clozeSources.filter((source) => source.deckId === deckId),
+    [data.clozeSources],
+  )
+
+  const createCloze = useCallback(
+    (deckId: string, text: string): ActionResult & { sourceId?: string } => {
+      const exists = assertDeckExists(data.decks, deckId)
+      if (!exists.ok) {
+        return exists
+      }
+
+      const synced = syncClozeSource({
+        deckId,
+        text,
+        existingSource: null,
+        existingCards: data.cards,
+      })
+      if ('error' in synced) {
+        return { ok: false, message: synced.error }
+      }
+
+      const timestamp = nowIso()
+      setData((prev) => ({
+        ...prev,
+        clozeSources: [...prev.clozeSources, synced.source],
+        cards: [...prev.cards, ...synced.cards],
+        decks: prev.decks.map((deck) =>
+          deck.id === deckId ? { ...deck, updatedAt: timestamp } : deck,
+        ),
+      }))
+
+      return { ok: true, sourceId: synced.source.id }
+    },
+    [data.cards, data.decks],
+  )
+
+  const updateCloze = useCallback(
+    (sourceId: string, text: string): ActionResult => {
+      const existingSource = data.clozeSources.find((source) => source.id === sourceId)
+      if (!existingSource) {
+        return { ok: false, message: 'منبع جای‌خالی پیدا نشد.' }
+      }
+
+      const synced = syncClozeSource({
+        deckId: existingSource.deckId,
+        text,
+        existingSource,
+        existingCards: data.cards,
+      })
+      if ('error' in synced) {
+        return { ok: false, message: synced.error }
+      }
+
+      const timestamp = nowIso()
+      const nextIds = new Set(synced.cards.map((card) => card.id))
+
+      setData((prev) => {
+        const withoutSourceCards = prev.cards.filter((card) => card.cloze?.sourceId !== sourceId)
+        const nextCards = [...withoutSourceCards, ...synced.cards]
+
+        let activeSession = prev.activeSession
+        if (activeSession) {
+          const cardIds = activeSession.cardIds.filter((id) => {
+            const wasFromSource = prev.cards.some(
+              (card) => card.id === id && card.cloze?.sourceId === sourceId,
+            )
+            return !wasFromSource || nextIds.has(id)
+          })
+          if (cardIds.length === 0) {
+            activeSession = null
+          } else if (cardIds.length !== activeSession.cardIds.length) {
+            const currentCardId = activeSession.cardIds[activeSession.currentIndex]
+            const nextIndex = Math.max(0, cardIds.indexOf(currentCardId ?? ''))
+            activeSession = {
+              ...activeSession,
+              cardIds,
+              currentIndex: nextIndex === -1 ? 0 : Math.min(nextIndex, cardIds.length - 1),
+              answers: activeSession.answers.filter((answer) => cardIds.includes(answer.cardId)),
+            }
+          }
+        }
+
+        return {
+          ...prev,
+          clozeSources: prev.clozeSources.map((source) =>
+            source.id === sourceId ? synced.source : source,
+          ),
+          cards: nextCards,
+          decks: prev.decks.map((deck) =>
+            deck.id === existingSource.deckId ? { ...deck, updatedAt: timestamp } : deck,
+          ),
+          activeSession,
+        }
+      })
+
+      return { ok: true }
+    },
+    [data.cards, data.clozeSources],
+  )
+
+  const deleteCloze = useCallback(
+    (sourceId: string): ActionResult => {
+      const existingSource = data.clozeSources.find((source) => source.id === sourceId)
+      if (!existingSource) {
+        return { ok: false, message: 'منبع جای‌خالی پیدا نشد.' }
+      }
+
+      const timestamp = nowIso()
+      setData((prev) => {
+        const removedIds = new Set(
+          prev.cards.filter((card) => card.cloze?.sourceId === sourceId).map((card) => card.id),
+        )
+        const nextCards = prev.cards.filter((card) => card.cloze?.sourceId !== sourceId)
+
+        let activeSession = prev.activeSession
+        if (activeSession) {
+          const cardIds = activeSession.cardIds.filter((id) => !removedIds.has(id))
+          if (cardIds.length === 0) {
+            activeSession = null
+          } else if (cardIds.length !== activeSession.cardIds.length) {
+            const currentCardId = activeSession.cardIds[activeSession.currentIndex]
+            const nextIndex = Math.max(0, cardIds.indexOf(currentCardId ?? ''))
+            activeSession = {
+              ...activeSession,
+              cardIds,
+              currentIndex: nextIndex === -1 ? 0 : Math.min(nextIndex, cardIds.length - 1),
+              answers: activeSession.answers.filter((answer) => !removedIds.has(answer.cardId)),
+            }
+          }
+        }
+
+        return {
+          ...prev,
+          clozeSources: prev.clozeSources.filter((source) => source.id !== sourceId),
+          cards: nextCards,
+          decks: prev.decks.map((deck) =>
+            deck.id === existingSource.deckId ? { ...deck, updatedAt: timestamp } : deck,
+          ),
+          activeSession,
+        }
+      })
+
+      return { ok: true }
+    },
+    [data.clozeSources],
   )
 
   const reviewCard = useCallback(
@@ -444,6 +605,10 @@ export function AppProvider({ children }: { children: ReactNode }) {
       createCard,
       updateCard,
       deleteCard,
+      getClozeSourcesForDeck,
+      createCloze,
+      updateCloze,
+      deleteCloze,
       reviewCard,
       startSession,
       revealCurrentAnswer,
@@ -467,6 +632,10 @@ export function AppProvider({ children }: { children: ReactNode }) {
       createCard,
       updateCard,
       deleteCard,
+      getClozeSourcesForDeck,
+      createCloze,
+      updateCloze,
+      deleteCloze,
       reviewCard,
       startSession,
       revealCurrentAnswer,

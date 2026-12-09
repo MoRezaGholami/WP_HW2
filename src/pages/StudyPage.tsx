@@ -2,6 +2,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { Link, useNavigate, useParams, useSearchParams } from 'react-router-dom'
 import { StatusPanel } from '@/components/StatusPanel'
 import { StorageBanner } from '@/components/StorageBanner'
+import { buildClozeReveal } from '@/domain/cloze'
 import { formatReviewTime, getCurrentCardId } from '@/domain/session'
 import { CARD_TIMER_SECONDS, useCardTimer } from '@/hooks/useCardTimer'
 import { useApp } from '@/state/AppProvider'
@@ -251,10 +252,21 @@ export function StudyPage() {
             {session.phase === 'question' ? 'سؤال' : 'پاسخ'}
           </p>
           <p className="study-card-body">
-            {session.phase === 'question' ? currentCard.question : currentCard.answer}
+            {session.phase === 'question'
+              ? currentCard.question
+              : currentCard.cloze
+                ? buildClozeReveal(
+                    currentCard.cloze.sourceText,
+                    currentCard.cloze.blankIndex,
+                  )
+                : currentCard.answer}
           </p>
           {session.phase === 'answer' ? (
-            <p className="muted study-card-meta">سؤال: {currentCard.question}</p>
+            <p className="muted study-card-meta">
+              {currentCard.cloze
+                ? `پاسخ جای‌خالی: ${currentCard.answer}`
+                : `سؤال: ${currentCard.question}`}
+            </p>
           ) : null}
         </div>
       </div>
