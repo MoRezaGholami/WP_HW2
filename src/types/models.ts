@@ -67,6 +67,8 @@ export interface SessionAnswer {
   answeredAt: string
   previousBox: BoxNumber
   nextBox: BoxNumber
+  /** Present in written quiz mode. */
+  userAnswer?: string
 }
 
 /**

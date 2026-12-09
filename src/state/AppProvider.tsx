@@ -17,12 +17,16 @@ import {
   validateCardFields,
   validateDeckName,
 } from '@/domain/validation'
+import { cloneCard, cloneSession, type SessionHistoryEntry } from '@/domain/undo'
+import { getCurrentCardId } from '@/domain/session'
 import { parseImportJson, serializeExport } from '@/storage/importExport'
 import { loadAppData, saveAppData } from '@/storage/localStorage'
 import {
   applyAnswer,
   applyEarlyEnd,
   applyReveal,
+  applyWrittenAdvance,
+  applyWrittenSubmit,
   startOrResumeSession,
   type SessionStartResult,
 } from '@/state/sessionActions'
@@ -60,8 +64,18 @@ interface AppContextValue {
   reviewCard: (cardId: string, correct: boolean, at?: Date) => ReviewResult
   startSession: (deckId: string, mode?: StudyMode) => SessionStartResult
   revealCurrentAnswer: () => ActionResult
-  answerCurrent: (correct: boolean, timedOut?: boolean) => ActionResult & { finished?: boolean }
+  answerCurrent: (
+    correct: boolean,
+    timedOut?: boolean,
+    options?: { fromRedo?: boolean },
+  ) => ActionResult & { finished?: boolean }
   endSession: () => ActionResult
+  canUndo: boolean
+  canRedo: boolean
+  undoLastAnswer: () => ActionResult
+  redoLastAnswer: () => ActionResult & { finished?: boolean }
+  submitWritten: (userAnswer: string) => ActionResult
+  advanceWritten: () => ActionResult & { finished?: boolean }
   exportJson: () => string
   importJson: (text: string) => ActionResult
   updateSettings: (patch: Partial<AppSettings>) => void
@@ -77,6 +91,9 @@ export function AppProvider({ children }: { children: ReactNode }) {
   const [data, setData] = useState<AppData>(() => createEmptyAppData())
   const [ready, setReady] = useState(false)
   const [storageWarning, setStorageWarning] = useState<string | null>(null)
+  /** Not persisted — cleared on reload / session end by design. */
+  const [undoStack, setUndoStack] = useState<SessionHistoryEntry[]>([])
+  const [redoStack, setRedoStack] = useState<SessionHistoryEntry[]>([])
 
   useEffect(() => {
     const loaded = loadAppData()
@@ -498,6 +515,11 @@ export function AppProvider({ children }: { children: ReactNode }) {
     [data.cards, data.settings.useMinuteIntervals],
   )
 
+  const clearHistory = useCallback(() => {
+    setUndoStack([])
+    setRedoStack([])
+  }, [])
+
   const startSession = useCallback(
     (deckId: string, mode?: StudyMode): SessionStartResult => {
       const resolvedMode = mode ?? (data.settings.defaultTimedMode ? 'timed' : 'normal')
@@ -506,6 +528,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
         return result
       }
       if (!result.resumed) {
+        clearHistory()
         setData((prev) => ({
           ...prev,
           activeSession: result.session,
@@ -514,7 +537,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
       }
       return result
     },
-    [data],
+    [clearHistory, data],
   )
 
   const revealCurrentAnswer = useCallback((): ActionResult => {
@@ -531,14 +554,49 @@ export function AppProvider({ children }: { children: ReactNode }) {
   }, [])
 
   const answerCurrent = useCallback(
-    (correct: boolean, timedOut = false): ActionResult & { finished?: boolean } => {
+    (
+      correct: boolean,
+      timedOut = false,
+      options?: { fromRedo?: boolean },
+    ): ActionResult & { finished?: boolean } => {
       let outcome: ActionResult & { finished?: boolean } = { ok: true, finished: false }
       setData((prev) => {
+        const session = prev.activeSession
+        if (!session || session.phase === 'finished') {
+          outcome = { ok: false, message: 'جلسه فعالی وجود ندارد.' }
+          return prev
+        }
+
+        const cardId = getCurrentCardId(session)
+        const card = cardId ? prev.cards.find((item) => item.id === cardId) : undefined
+        const canRecordUndo = session.mode === 'normal' && Boolean(card)
+
         const next = applyAnswer(prev, correct, timedOut)
         if ('error' in next) {
           outcome = { ok: false, message: next.error }
           return prev
         }
+
+        if (canRecordUndo && card) {
+          setUndoStack((stack) => [
+            ...stack,
+            {
+              card: cloneCard(card),
+              session: cloneSession(session),
+              correct,
+              timedOut,
+            },
+          ])
+          if (!options?.fromRedo) {
+            setRedoStack([])
+          }
+        }
+
+        if (next.activeSession === null) {
+          setUndoStack([])
+          setRedoStack([])
+        }
+
         outcome = { ok: true, finished: next.activeSession === null }
         return next
       })
@@ -546,6 +604,75 @@ export function AppProvider({ children }: { children: ReactNode }) {
     },
     [],
   )
+
+  const undoLastAnswer = useCallback((): ActionResult => {
+    if (data.activeSession?.mode !== 'normal') {
+      return { ok: false, message: 'بازگردانی فقط در جلسه عادی فعال است.' }
+    }
+    const entry = undoStack[undoStack.length - 1]
+    if (!entry || !data.activeSession) {
+      return { ok: false, message: 'چیزی برای بازگردانی نیست.' }
+    }
+
+    setUndoStack((stack) => stack.slice(0, -1))
+    setRedoStack((stack) => [
+      ...stack,
+      {
+        card: cloneCard(
+          data.cards.find((card) => card.id === entry.card.id) ?? entry.card,
+        ),
+        session: cloneSession(data.activeSession!),
+        correct: entry.correct,
+        timedOut: entry.timedOut,
+      },
+    ])
+    setData((prev) => ({
+      ...prev,
+      cards: prev.cards.map((card) => (card.id === entry.card.id ? entry.card : card)),
+      activeSession: entry.session,
+    }))
+    return { ok: true }
+  }, [data.activeSession, data.cards, undoStack])
+
+  const redoLastAnswer = useCallback((): ActionResult & { finished?: boolean } => {
+    if (data.activeSession?.mode !== 'normal') {
+      return { ok: false, message: 'اعمال دوباره فقط در جلسه عادی فعال است.' }
+    }
+    const entry = redoStack[redoStack.length - 1]
+    if (!entry) {
+      return { ok: false, message: 'چیزی برای اعمال دوباره نیست.' }
+    }
+
+    setRedoStack((stack) => stack.slice(0, -1))
+    return answerCurrent(entry.correct, entry.timedOut, { fromRedo: true })
+  }, [answerCurrent, data.activeSession?.mode, redoStack])
+
+  const submitWritten = useCallback((userAnswer: string): ActionResult => {
+    let outcome: ActionResult = { ok: true }
+    setData((prev) => {
+      const next = applyWrittenSubmit(prev, userAnswer)
+      if ('error' in next) {
+        outcome = { ok: false, message: next.error }
+        return prev
+      }
+      return next
+    })
+    return outcome
+  }, [])
+
+  const advanceWritten = useCallback((): ActionResult & { finished?: boolean } => {
+    let outcome: ActionResult & { finished?: boolean } = { ok: true, finished: false }
+    setData((prev) => {
+      const next = applyWrittenAdvance(prev)
+      if ('error' in next) {
+        outcome = { ok: false, message: next.error }
+        return prev
+      }
+      outcome = { ok: true, finished: next.activeSession === null }
+      return next
+    })
+    return outcome
+  }, [])
 
   const endSession = useCallback((): ActionResult => {
     let outcome: ActionResult = { ok: true }
@@ -557,8 +684,9 @@ export function AppProvider({ children }: { children: ReactNode }) {
       }
       return next
     })
+    clearHistory()
     return outcome
-  }, [])
+  }, [clearHistory])
 
   const exportJson = useCallback(() => serializeExport(data), [data])
 
@@ -614,6 +742,12 @@ export function AppProvider({ children }: { children: ReactNode }) {
       revealCurrentAnswer,
       answerCurrent,
       endSession,
+      canUndo: undoStack.length > 0 && data.activeSession?.mode === 'normal',
+      canRedo: redoStack.length > 0 && data.activeSession?.mode === 'normal',
+      undoLastAnswer,
+      redoLastAnswer,
+      submitWritten,
+      advanceWritten,
       exportJson,
       importJson,
       updateSettings,
@@ -641,6 +775,12 @@ export function AppProvider({ children }: { children: ReactNode }) {
       revealCurrentAnswer,
       answerCurrent,
       endSession,
+      undoStack.length,
+      redoStack.length,
+      undoLastAnswer,
+      redoLastAnswer,
+      submitWritten,
+      advanceWritten,
       exportJson,
       importJson,
       updateSettings,

@@ -194,13 +194,25 @@ export function DeckDetailPage() {
         </div>
         <div className="row">
           <Link className="btn" to={`/decks/${deckId}/study?mode=normal`}>
-            {hasActiveSession ? 'ادامه جلسه' : 'شروع مطالعه'}
+            {hasActiveSession && data.activeSession?.mode !== 'written'
+              ? 'ادامه جلسه'
+              : 'شروع مطالعه'}
           </Link>
           {hasActiveSession ? null : (
-            <Link className="btn btn-accent" to={`/decks/${deckId}/study?mode=timed`}>
-              شروع زمان‌دار
-            </Link>
+            <>
+              <Link className="btn btn-accent" to={`/decks/${deckId}/study?mode=timed`}>
+                شروع زمان‌دار
+              </Link>
+              <Link className="btn btn-secondary" to={`/decks/${deckId}/study?mode=written`}>
+                آزمون نوشتاری
+              </Link>
+            </>
           )}
+          {hasActiveSession && data.activeSession?.mode === 'written' ? (
+            <Link className="btn btn-secondary" to={`/decks/${deckId}/study?mode=written`}>
+              ادامه آزمون نوشتاری
+            </Link>
+          ) : null}
         </div>
       </div>
 

@@ -8,8 +8,8 @@ import { CARD_TIMER_SECONDS, useCardTimer } from '@/hooks/useCardTimer'
 import { useApp } from '@/state/AppProvider'
 import type { StudyMode } from '@/types'
 
-function resolveModeParam(value: string | null, fallbackTimed: boolean): StudyMode | undefined {
-  if (value === 'timed' || value === 'normal') {
+function resolveModeParam(value: string | null, fallbackTimed: boolean): StudyMode {
+  if (value === 'timed' || value === 'normal' || value === 'written') {
     return value
   }
   return fallbackTimed ? 'timed' : 'normal'
@@ -27,6 +27,12 @@ export function StudyPage() {
     revealCurrentAnswer,
     answerCurrent,
     endSession,
+    canUndo,
+    canRedo,
+    undoLastAnswer,
+    redoLastAnswer,
+    submitWritten,
+    advanceWritten,
   } = useApp()
 
   const deck = getDeck(deckId)
@@ -34,6 +40,7 @@ export function StudyPage() {
   const [nearestReviewAt, setNearestReviewAt] = useState<string | null>(null)
   const [actionError, setActionError] = useState<string | null>(null)
   const [booting, setBooting] = useState(true)
+  const [writtenInput, setWrittenInput] = useState('')
   const startSessionRef = useRef(startSession)
   startSessionRef.current = startSession
 
@@ -48,6 +55,13 @@ export function StudyPage() {
     }
     return data.cards.find((card) => card.id === currentCardId) ?? null
   }, [data.cards, currentCardId])
+
+  const lastWrittenAnswer = useMemo(() => {
+    if (!session || session.mode !== 'written' || !currentCardId) {
+      return null
+    }
+    return session.answers.find((answer) => answer.cardId === currentCardId) ?? null
+  }, [currentCardId, session])
 
   const finishIfNeeded = useCallback(
     (finished: boolean | undefined) => {
@@ -97,6 +111,10 @@ export function StudyPage() {
     setBooting(false)
   }, [ready, deckId, searchParams, data.settings.defaultTimedMode])
 
+  useEffect(() => {
+    setWrittenInput('')
+  }, [currentCardId, session?.phase])
+
   function handleReveal() {
     const result = revealCurrentAnswer()
     if (!result.ok) {
@@ -112,6 +130,44 @@ export function StudyPage() {
     }
 
     const result = answerCurrent(correct, false)
+    if (!result.ok) {
+      setActionError(result.message)
+      return
+    }
+    setActionError(null)
+    finishIfNeeded(result.finished)
+  }
+
+  function handleWrittenSubmit() {
+    const result = submitWritten(writtenInput)
+    if (!result.ok) {
+      setActionError(result.message)
+      return
+    }
+    setActionError(null)
+  }
+
+  function handleWrittenAdvance() {
+    const result = advanceWritten()
+    if (!result.ok) {
+      setActionError(result.message)
+      return
+    }
+    setActionError(null)
+    finishIfNeeded(result.finished)
+  }
+
+  function handleUndo() {
+    const result = undoLastAnswer()
+    if (!result.ok) {
+      setActionError(result.message)
+      return
+    }
+    setActionError(null)
+  }
+
+  function handleRedo() {
+    const result = redoLastAnswer()
     if (!result.ok) {
       setActionError(result.message)
       return
@@ -140,7 +196,7 @@ export function StudyPage() {
     return (
       <section className="page page--study">
         <StatusPanel kind="loading" title="آماده‌سازی جلسه">
-          <p>در حال بارگذاری کارت‌های سررسیدشده...</p>
+          <p>در حال بارگذاری...</p>
         </StatusPanel>
       </section>
     )
@@ -157,9 +213,7 @@ export function StudyPage() {
               بازگشت
             </Link>
           }
-        >
-          <p>ممکن است مجموعه حذف شده باشد.</p>
-        </StatusPanel>
+        />
       </section>
     )
   }
@@ -169,7 +223,7 @@ export function StudyPage() {
       <section className="page page--study">
         <StorageBanner />
         <div className="page-header">
-          <h1>جلسه مطالعه — {deck.name}</h1>
+          <h1>جلسه — {deck.name}</h1>
         </div>
         <StatusPanel
           kind="empty"
@@ -191,9 +245,9 @@ export function StudyPage() {
 
   const total = session.cardIds.length
   const answered = session.answers.length
-  const remaining = total - answered
+  const remaining = Math.max(0, total - answered)
   const timed = session.mode === 'timed'
-
+  const written = session.mode === 'written'
   const timerPercent = Math.max(
     0,
     Math.min(100, (timer.remainingMs / (CARD_TIMER_SECONDS * 1000)) * 100),
@@ -204,21 +258,36 @@ export function StudyPage() {
       <StorageBanner />
       <div className="page-header">
         <div className="stack">
-          <h1>جلسه مطالعه — {deck.name}</h1>
+          <h1>
+            {written ? 'آزمون نوشتاری' : 'جلسه مطالعه'} — {deck.name}
+          </h1>
           <div className="row">
             <span className="badge">
-              کارت {Math.min(answered + 1, total)} از {total}
+              کارت {Math.min(answered + (session.phase === 'answer' && written ? 0 : 1), total)} از{' '}
+              {total}
             </span>
             <span className="badge">درست: {session.correctCount}</span>
             <span className="badge">غلط: {session.incorrectCount}</span>
             <span className="badge">باقی‌مانده: {remaining}</span>
             {timed ? <span className="badge">زمان‌دار</span> : null}
+            {written ? <span className="badge">نوشتاری</span> : null}
           </div>
         </div>
         <button type="button" className="btn btn-secondary" onClick={handleEarlyEnd}>
           پایان زودهنگام
         </button>
       </div>
+
+      {session.mode === 'normal' ? (
+        <div className="row">
+          <button type="button" className="btn btn-secondary" disabled={!canUndo} onClick={handleUndo}>
+            بازگردانی (Undo)
+          </button>
+          <button type="button" className="btn btn-secondary" disabled={!canRedo} onClick={handleRedo}>
+            اعمال دوباره (Redo)
+          </button>
+        </div>
+      ) : null}
 
       {timed ? (
         <div className="study-timer">
@@ -249,19 +318,37 @@ export function StudyPage() {
       >
         <div className="stack" style={{ justifyItems: 'center' }}>
           <p className="muted study-card-label">
-            {session.phase === 'question' ? 'سؤال' : 'پاسخ'}
+            {written
+              ? session.phase === 'question'
+                ? 'سؤال'
+                : lastWrittenAnswer?.correct
+                  ? 'درست'
+                  : 'نادرست'
+              : session.phase === 'question'
+                ? 'سؤال'
+                : 'پاسخ'}
           </p>
           <p className="study-card-body">
-            {session.phase === 'question'
+            {written
               ? currentCard.question
-              : currentCard.cloze
-                ? buildClozeReveal(
-                    currentCard.cloze.sourceText,
-                    currentCard.cloze.blankIndex,
-                  )
-                : currentCard.answer}
+              : session.phase === 'question'
+                ? currentCard.question
+                : currentCard.cloze
+                  ? buildClozeReveal(
+                      currentCard.cloze.sourceText,
+                      currentCard.cloze.blankIndex,
+                    )
+                  : currentCard.answer}
           </p>
-          {session.phase === 'answer' ? (
+          {written && session.phase === 'answer' && lastWrittenAnswer ? (
+            <div className="stack" style={{ justifyItems: 'center' }}>
+              <p className="muted study-card-meta">
+                پاسخ شما: {lastWrittenAnswer.userAnswer || '—'}
+              </p>
+              <p className="study-card-meta">پاسخ درست: {currentCard.answer}</p>
+            </div>
+          ) : null}
+          {!written && session.phase === 'answer' ? (
             <p className="muted study-card-meta">
               {currentCard.cloze
                 ? `پاسخ جای‌خالی: ${currentCard.answer}`
@@ -274,7 +361,34 @@ export function StudyPage() {
       {actionError ? <p className="error-text">{actionError}</p> : null}
 
       <div className="study-actions">
-        {session.phase === 'question' ? (
+        {written ? (
+          session.phase === 'question' ? (
+            <div className="stack">
+              <label className="field">
+                <span>پاسخ را بنویسید</span>
+                <input
+                  value={writtenInput}
+                  onChange={(event) => setWrittenInput(event.target.value)}
+                  placeholder="پاسخ"
+                  autoComplete="off"
+                  onKeyDown={(event) => {
+                    if (event.key === 'Enter') {
+                      event.preventDefault()
+                      handleWrittenSubmit()
+                    }
+                  }}
+                />
+              </label>
+              <button type="button" className="btn btn-block" onClick={handleWrittenSubmit}>
+                ثبت پاسخ
+              </button>
+            </div>
+          ) : (
+            <button type="button" className="btn btn-block" onClick={handleWrittenAdvance}>
+              {answered >= total ? 'پایان آزمون' : 'کارت بعد'}
+            </button>
+          )
+        ) : session.phase === 'question' ? (
           <button type="button" className="btn btn-block" onClick={handleReveal}>
             نمایش پاسخ
           </button>

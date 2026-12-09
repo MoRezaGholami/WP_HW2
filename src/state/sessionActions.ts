@@ -1,4 +1,6 @@
 import {
+  advanceWrittenCard,
+  allCardsForDeck,
   answerCurrentCard,
   buildSessionResult,
   createStudySession,
@@ -6,6 +8,7 @@ import {
   endSessionEarly,
   findNearestNextReviewAt,
   revealAnswer,
+  submitWrittenAnswer,
 } from '@/domain/session'
 import type { AppData, StudyMode, StudySession } from '@/types'
 import { cardsForDeck } from '@/domain/due'
@@ -27,12 +30,30 @@ export function startOrResumeSession(
 
   if (data.activeSession && data.activeSession.phase !== 'finished') {
     if (data.activeSession.deckId === deckId) {
-      return { ok: true, session: data.activeSession, resumed: true }
+      if (data.activeSession.mode === mode) {
+        return { ok: true, session: data.activeSession, resumed: true }
+      }
+      return {
+        ok: false,
+        message: 'یک جلسه ناتمام با حالت دیگر برای این مجموعه وجود دارد. ابتدا آن را تمام کنید.',
+      }
     }
     return {
       ok: false,
       message: 'یک جلسه ناتمام دیگر وجود دارد. ابتدا آن را تمام یا ترک کنید.',
     }
+  }
+
+  if (mode === 'written') {
+    const deckCards = allCardsForDeck(data.cards, deckId)
+    if (deckCards.length === 0) {
+      return { ok: false, message: 'این مجموعه کارتی برای آزمون نوشتاری ندارد.' }
+    }
+    const session = createStudySession(deckId, deckCards, mode, now)
+    if (!session) {
+      return { ok: false, message: 'شروع آزمون ممکن نبود.' }
+    }
+    return { ok: true, session, resumed: false }
   }
 
   const dueCards = dueCardsForDeck(data.cards, deckId, now)
@@ -87,7 +108,7 @@ export function applyAnswer(
   }
 
   if (result.finished) {
-    const lastResult = buildSessionResult(result.session)
+    const lastResult = buildSessionResult(result.session, result.cards)
     return {
       ...data,
       cards: result.cards,
@@ -103,13 +124,65 @@ export function applyAnswer(
   }
 }
 
+export function applyWrittenSubmit(
+  data: AppData,
+  userAnswer: string,
+  now: Date = new Date(),
+): AppData | { error: string } {
+  if (!data.activeSession || data.activeSession.phase === 'finished') {
+    return { error: 'آزمون فعالی وجود ندارد.' }
+  }
+
+  const result = submitWrittenAnswer({
+    session: data.activeSession,
+    cards: data.cards,
+    userAnswer,
+    now,
+  })
+  if ('error' in result) {
+    return { error: result.error }
+  }
+
+  return {
+    ...data,
+    activeSession: result.session,
+  }
+}
+
+export function applyWrittenAdvance(
+  data: AppData,
+  now: Date = new Date(),
+): AppData | { error: string } {
+  if (!data.activeSession || data.activeSession.phase === 'finished') {
+    return { error: 'آزمون فعالی وجود ندارد.' }
+  }
+
+  const nextSession = advanceWrittenCard(data.activeSession, now)
+  if ('error' in nextSession) {
+    return { error: nextSession.error }
+  }
+
+  if (nextSession.phase === 'finished') {
+    return {
+      ...data,
+      activeSession: null,
+      lastResult: buildSessionResult(nextSession, data.cards),
+    }
+  }
+
+  return {
+    ...data,
+    activeSession: nextSession,
+  }
+}
+
 export function applyEarlyEnd(data: AppData, now: Date = new Date()): AppData | { error: string } {
   if (!data.activeSession || data.activeSession.phase === 'finished') {
     return { error: 'جلسه فعالی وجود ندارد.' }
   }
 
   const ended = endSessionEarly(data.activeSession, now)
-  const lastResult = buildSessionResult(ended)
+  const lastResult = buildSessionResult(ended, data.cards)
 
   return {
     ...data,

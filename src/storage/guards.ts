@@ -185,7 +185,7 @@ function parseSessionAnswer(value: unknown): SessionAnswer | null {
   ) {
     return null
   }
-  return {
+  const answer: SessionAnswer = {
     cardId: value.cardId,
     correct: value.correct,
     timedOut: value.timedOut,
@@ -193,6 +193,10 @@ function parseSessionAnswer(value: unknown): SessionAnswer | null {
     previousBox: value.previousBox,
     nextBox: value.nextBox,
   }
+  if (isString(value.userAnswer)) {
+    answer.userAnswer = value.userAnswer
+  }
+  return answer
 }
 
 function parseStudySession(value: unknown, validCardIds: ReadonlySet<string>): StudySession | null {

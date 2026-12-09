@@ -21,6 +21,7 @@
 import { cardsForDeck, isCardDue } from '@/domain/due'
 import { createId } from '@/domain/ids'
 import { reviewFlashcard } from '@/domain/leitner'
+import { isWrittenAnswerCorrect, normalizeWrittenAnswer } from '@/domain/written'
 import type {
   AppSettings,
   Flashcard,
@@ -28,6 +29,7 @@ import type {
   SessionResult,
   StudyMode,
   StudySession,
+  WrittenMistake,
 } from '@/types'
 
 export function sortDueCardsOldestFirst(
@@ -179,12 +181,111 @@ export function endSessionEarly(
   }
 }
 
-export function buildSessionResult(session: StudySession): SessionResult {
+export function submitWrittenAnswer(options: {
+  session: StudySession
+  cards: readonly Flashcard[]
+  userAnswer: string
+  now?: Date
+}): { session: StudySession; correct: boolean } | { error: string } {
+  const { session, cards } = options
+  const now = options.now ?? new Date()
+
+  if (session.mode !== 'written') {
+    return { error: 'این عمل فقط برای آزمون نوشتاری است.' }
+  }
+  if (session.phase !== 'question') {
+    return { error: 'الان نمی‌توان پاسخ نوشتاری ثبت کرد.' }
+  }
+
+  const cardId = getCurrentCardId(session)
+  if (!cardId) {
+    return { error: 'کارت جاری وجود ندارد.' }
+  }
+  if (session.answers.some((answer) => answer.cardId === cardId)) {
+    return { error: 'پاسخ این کارت قبلاً ثبت شده است.' }
+  }
+
+  const existing = cards.find((card) => card.id === cardId)
+  if (!existing) {
+    return { error: 'کارت پیدا نشد.' }
+  }
+
+  const userAnswer = normalizeWrittenAnswer(options.userAnswer)
+  const correct = isWrittenAnswerCorrect(userAnswer, existing.answer)
+  const answer: SessionAnswer = {
+    cardId,
+    correct,
+    timedOut: false,
+    answeredAt: now.toISOString(),
+    previousBox: existing.box,
+    nextBox: existing.box,
+    userAnswer,
+  }
+
+  return {
+    correct,
+    session: {
+      ...session,
+      phase: 'answer',
+      answers: [...session.answers, answer],
+      correctCount: session.correctCount + (correct ? 1 : 0),
+      incorrectCount: session.incorrectCount + (correct ? 0 : 1),
+    },
+  }
+}
+
+export function advanceWrittenCard(
+  session: StudySession,
+  now: Date = new Date(),
+): StudySession | { error: string } {
+  if (session.mode !== 'written') {
+    return { error: 'این عمل فقط برای آزمون نوشتاری است.' }
+  }
+  if (session.phase !== 'answer') {
+    return { error: 'ابتدا پاسخ را ثبت کنید.' }
+  }
+
+  const nextIndex = session.currentIndex + 1
+  const finished = nextIndex >= session.cardIds.length
+  if (finished) {
+    return {
+      ...session,
+      phase: 'finished',
+      endedAt: now.toISOString(),
+    }
+  }
+
+  return {
+    ...session,
+    currentIndex: nextIndex,
+    phase: 'question',
+  }
+}
+
+export function buildSessionResult(
+  session: StudySession,
+  cards: readonly Flashcard[] = [],
+): SessionResult {
   const endedAt = session.endedAt ?? new Date().toISOString()
   const totalAnswered = session.answers.length
   const successPercent =
     totalAnswered === 0 ? 0 : Math.round((session.correctCount / totalAnswered) * 1000) / 10
   const durationMs = Math.max(0, Date.parse(endedAt) - Date.parse(session.startedAt))
+
+  const writtenMistakes: WrittenMistake[] =
+    session.mode === 'written'
+      ? session.answers
+          .filter((answer) => !answer.correct)
+          .map((answer) => {
+            const card = cards.find((item) => item.id === answer.cardId)
+            return {
+              cardId: answer.cardId,
+              question: card?.question ?? '',
+              userAnswer: answer.userAnswer ?? '',
+              correctAnswer: card?.answer ?? '',
+            }
+          })
+      : []
 
   return {
     sessionId: session.id,
@@ -199,8 +300,12 @@ export function buildSessionResult(session: StudySession): SessionResult {
     durationMs,
     startedAt: session.startedAt,
     endedAt,
-    writtenMistakes: [],
+    writtenMistakes,
   }
+}
+
+export function allCardsForDeck(cards: readonly Flashcard[], deckId: string): Flashcard[] {
+  return cardsForDeck(cards, deckId).slice()
 }
 
 export function formatDuration(durationMs: number): string {
