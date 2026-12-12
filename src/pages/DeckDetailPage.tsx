@@ -27,8 +27,10 @@ export function DeckDetailPage() {
   const deck = getDeck(deckId)
   const cards = getDeckCards(deckId)
   const clozeSources = getClozeSourcesForDeck(deckId)
-  const hasActiveSession =
+  const activeSession =
     data.activeSession?.deckId === deckId && data.activeSession.phase !== 'finished'
+      ? data.activeSession
+      : null
 
   const [formMode, setFormMode] = useState<FormMode>('basic')
   const [question, setQuestion] = useState('')
@@ -193,13 +195,15 @@ export function DeckDetailPage() {
           </div>
         </div>
         <div className="row">
-          <Link className="btn" to={`/decks/${deckId}/study?mode=normal`}>
-            {hasActiveSession && data.activeSession?.mode !== 'written'
-              ? 'ادامه جلسه'
-              : 'شروع مطالعه'}
-          </Link>
-          {hasActiveSession ? null : (
+          {activeSession ? (
+            <Link className="btn" to={`/decks/${deckId}/study?mode=${activeSession.mode}`}>
+              {activeSession.mode === 'written' ? 'ادامه آزمون نوشتاری' : 'ادامه جلسه'}
+            </Link>
+          ) : (
             <>
+              <Link className="btn" to={`/decks/${deckId}/study?mode=normal`}>
+                شروع مطالعه
+              </Link>
               <Link className="btn btn-accent" to={`/decks/${deckId}/study?mode=timed`}>
                 شروع زمان‌دار
               </Link>
@@ -208,11 +212,6 @@ export function DeckDetailPage() {
               </Link>
             </>
           )}
-          {hasActiveSession && data.activeSession?.mode === 'written' ? (
-            <Link className="btn btn-secondary" to={`/decks/${deckId}/study?mode=written`}>
-              ادامه آزمون نوشتاری
-            </Link>
-          ) : null}
         </div>
       </div>
 

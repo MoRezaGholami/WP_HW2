@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from 'react'
 
 export const CARD_TIMER_SECONDS = 15
 export const CARD_TIMER_WARNING_SECONDS = 5
+const CARD_TIMER_MS = CARD_TIMER_SECONDS * 1000
 
 interface UseCardTimerOptions {
   enabled: boolean
@@ -15,7 +16,7 @@ interface UseCardTimerOptions {
  * Cleared in effect cleanup to avoid leaked intervals / double timeout.
  */
 export function useCardTimer({ enabled, cardId, onTimeout }: UseCardTimerOptions) {
-  const [remainingMs, setRemainingMs] = useState(CARD_TIMER_SECONDS * 1000)
+  const [remainingMs, setRemainingMs] = useState(CARD_TIMER_MS)
   const deadlineRef = useRef<number | null>(null)
   const lockedRef = useRef(false)
   const onTimeoutRef = useRef(onTimeout)
@@ -25,13 +26,13 @@ export function useCardTimer({ enabled, cardId, onTimeout }: UseCardTimerOptions
     if (!enabled || !cardId) {
       deadlineRef.current = null
       lockedRef.current = false
-      setRemainingMs(CARD_TIMER_SECONDS * 1000)
+      setRemainingMs(CARD_TIMER_MS)
       return
     }
 
     lockedRef.current = false
-    deadlineRef.current = Date.now() + CARD_TIMER_SECONDS * 1000
-    setRemainingMs(CARD_TIMER_SECONDS * 1000)
+    deadlineRef.current = Date.now() + CARD_TIMER_MS
+    setRemainingMs(CARD_TIMER_MS)
 
     const tick = () => {
       if (lockedRef.current || deadlineRef.current === null) {
@@ -66,10 +67,17 @@ export function useCardTimer({ enabled, cardId, onTimeout }: UseCardTimerOptions
   }
 
   function tryLock(): boolean {
-    if (lockedRef.current) {
+    const deadline = deadlineRef.current
+    if (lockedRef.current || deadline === null) {
       return false
     }
     lockedRef.current = true
+    // Clicks can arrive after the deadline but before the next timer tick.
+    if (Date.now() >= deadline) {
+      setRemainingMs(0)
+      onTimeoutRef.current()
+      return false
+    }
     return true
   }
 

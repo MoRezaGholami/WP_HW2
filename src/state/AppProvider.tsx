@@ -27,6 +27,7 @@ import {
   applyReveal,
   applyWrittenAdvance,
   applyWrittenSubmit,
+  reconcileSessionCards,
   startOrResumeSession,
   type SessionStartResult,
 } from '@/state/sessionActions'
@@ -94,6 +95,11 @@ export function AppProvider({ children }: { children: ReactNode }) {
   /** Not persisted — cleared on reload / session end by design. */
   const [undoStack, setUndoStack] = useState<SessionHistoryEntry[]>([])
   const [redoStack, setRedoStack] = useState<SessionHistoryEntry[]>([])
+
+  const clearHistory = useCallback(() => {
+    setUndoStack([])
+    setRedoStack([])
+  }, [])
 
   useEffect(() => {
     const loaded = loadAppData()
@@ -265,6 +271,9 @@ export function AppProvider({ children }: { children: ReactNode }) {
       }
 
       const timestamp = nowIso()
+      if (data.activeSession?.cardIds.includes(cardId)) {
+        clearHistory()
+      }
       setData((prev) => ({
         ...prev,
         cards: prev.cards.map((card) =>
@@ -284,7 +293,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
 
       return { ok: true }
     },
-    [data.cards],
+    [clearHistory, data.activeSession, data.cards],
   )
 
   const deleteCard = useCallback(
@@ -295,27 +304,11 @@ export function AppProvider({ children }: { children: ReactNode }) {
       }
 
       const timestamp = nowIso()
+      if (data.activeSession?.cardIds.includes(cardId)) {
+        clearHistory()
+      }
       setData((prev) => {
         const nextCards = prev.cards.filter((card) => card.id !== cardId)
-        let activeSession = prev.activeSession
-        if (activeSession) {
-          const cardIds = activeSession.cardIds.filter((id) => id !== cardId)
-          if (cardIds.length === 0) {
-            activeSession = null
-          } else {
-            const currentCardId = activeSession.cardIds[activeSession.currentIndex]
-            const nextIndex =
-              currentCardId === cardId
-                ? Math.min(activeSession.currentIndex, cardIds.length - 1)
-                : Math.max(0, cardIds.indexOf(currentCardId ?? ''))
-            activeSession = {
-              ...activeSession,
-              cardIds,
-              currentIndex: nextIndex === -1 ? 0 : nextIndex,
-              answers: activeSession.answers.filter((answer) => answer.cardId !== cardId),
-            }
-          }
-        }
 
         const clozeSources = prev.clozeSources.filter((source) => {
           if (!existing.cloze || source.id !== existing.cloze.sourceId) {
@@ -331,13 +324,13 @@ export function AppProvider({ children }: { children: ReactNode }) {
           decks: prev.decks.map((deck) =>
             deck.id === existing.deckId ? { ...deck, updatedAt: timestamp } : deck,
           ),
-          activeSession,
+          ...reconcileSessionCards(prev, nextCards, new Date(timestamp)),
         }
       })
 
       return { ok: true }
     },
-    [data.cards],
+    [clearHistory, data.activeSession, data.cards],
   )
 
   const getClozeSourcesForDeck = useCallback(
@@ -395,33 +388,13 @@ export function AppProvider({ children }: { children: ReactNode }) {
       }
 
       const timestamp = nowIso()
-      const nextIds = new Set(synced.cards.map((card) => card.id))
+      if (data.activeSession?.deckId === existingSource.deckId) {
+        clearHistory()
+      }
 
       setData((prev) => {
         const withoutSourceCards = prev.cards.filter((card) => card.cloze?.sourceId !== sourceId)
         const nextCards = [...withoutSourceCards, ...synced.cards]
-
-        let activeSession = prev.activeSession
-        if (activeSession) {
-          const cardIds = activeSession.cardIds.filter((id) => {
-            const wasFromSource = prev.cards.some(
-              (card) => card.id === id && card.cloze?.sourceId === sourceId,
-            )
-            return !wasFromSource || nextIds.has(id)
-          })
-          if (cardIds.length === 0) {
-            activeSession = null
-          } else if (cardIds.length !== activeSession.cardIds.length) {
-            const currentCardId = activeSession.cardIds[activeSession.currentIndex]
-            const nextIndex = Math.max(0, cardIds.indexOf(currentCardId ?? ''))
-            activeSession = {
-              ...activeSession,
-              cardIds,
-              currentIndex: nextIndex === -1 ? 0 : Math.min(nextIndex, cardIds.length - 1),
-              answers: activeSession.answers.filter((answer) => cardIds.includes(answer.cardId)),
-            }
-          }
-        }
 
         return {
           ...prev,
@@ -432,13 +405,13 @@ export function AppProvider({ children }: { children: ReactNode }) {
           decks: prev.decks.map((deck) =>
             deck.id === existingSource.deckId ? { ...deck, updatedAt: timestamp } : deck,
           ),
-          activeSession,
+          ...reconcileSessionCards(prev, nextCards, new Date(timestamp)),
         }
       })
 
       return { ok: true }
     },
-    [data.cards, data.clozeSources],
+    [clearHistory, data.activeSession, data.cards, data.clozeSources],
   )
 
   const deleteCloze = useCallback(
@@ -449,28 +422,11 @@ export function AppProvider({ children }: { children: ReactNode }) {
       }
 
       const timestamp = nowIso()
+      if (data.activeSession?.deckId === existingSource.deckId) {
+        clearHistory()
+      }
       setData((prev) => {
-        const removedIds = new Set(
-          prev.cards.filter((card) => card.cloze?.sourceId === sourceId).map((card) => card.id),
-        )
         const nextCards = prev.cards.filter((card) => card.cloze?.sourceId !== sourceId)
-
-        let activeSession = prev.activeSession
-        if (activeSession) {
-          const cardIds = activeSession.cardIds.filter((id) => !removedIds.has(id))
-          if (cardIds.length === 0) {
-            activeSession = null
-          } else if (cardIds.length !== activeSession.cardIds.length) {
-            const currentCardId = activeSession.cardIds[activeSession.currentIndex]
-            const nextIndex = Math.max(0, cardIds.indexOf(currentCardId ?? ''))
-            activeSession = {
-              ...activeSession,
-              cardIds,
-              currentIndex: nextIndex === -1 ? 0 : Math.min(nextIndex, cardIds.length - 1),
-              answers: activeSession.answers.filter((answer) => !removedIds.has(answer.cardId)),
-            }
-          }
-        }
 
         return {
           ...prev,
@@ -479,13 +435,13 @@ export function AppProvider({ children }: { children: ReactNode }) {
           decks: prev.decks.map((deck) =>
             deck.id === existingSource.deckId ? { ...deck, updatedAt: timestamp } : deck,
           ),
-          activeSession,
+          ...reconcileSessionCards(prev, nextCards, new Date(timestamp)),
         }
       })
 
       return { ok: true }
     },
-    [data.clozeSources],
+    [clearHistory, data.activeSession, data.clozeSources],
   )
 
   const reviewCard = useCallback(
@@ -514,11 +470,6 @@ export function AppProvider({ children }: { children: ReactNode }) {
     },
     [data.cards, data.settings.useMinuteIntervals],
   )
-
-  const clearHistory = useCallback(() => {
-    setUndoStack([])
-    setRedoStack([])
-  }, [])
 
   const startSession = useCallback(
     (deckId: string, mode?: StudyMode): SessionStartResult => {

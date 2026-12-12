@@ -7,10 +7,11 @@ import {
   dueCardsForDeck,
   endSessionEarly,
   findNearestNextReviewAt,
+  getCurrentCardId,
   revealAnswer,
   submitWrittenAnswer,
 } from '@/domain/session'
-import type { AppData, StudyMode, StudySession } from '@/types'
+import type { AppData, Flashcard, StudyMode, StudySession } from '@/types'
 import { cardsForDeck } from '@/domain/due'
 
 export type SessionStartResult =
@@ -188,5 +189,54 @@ export function applyEarlyEnd(data: AppData, now: Date = new Date()): AppData | 
     ...data,
     activeSession: null,
     lastResult,
+  }
+}
+
+export function reconcileSessionCards(
+  data: AppData,
+  cards: Flashcard[],
+  now: Date,
+): Pick<AppData, 'activeSession' | 'lastResult'> {
+  const { activeSession: session, lastResult } = data
+  if (!session) {
+    return { activeSession: null, lastResult }
+  }
+
+  const availableIds = new Set(cards.map((card) => card.id))
+  const cardIds = session.cardIds.filter((id) => availableIds.has(id))
+  if (cardIds.length === session.cardIds.length) {
+    return { activeSession: session, lastResult }
+  }
+
+  const answers = session.answers.filter((answer) => availableIds.has(answer.cardId))
+  const correctCount = answers.filter((answer) => answer.correct).length
+  const updated = {
+    ...session,
+    cardIds,
+    answers,
+    correctCount,
+    incorrectCount: answers.length - correctCount,
+    timedOutCount: answers.filter((answer) => answer.timedOut).length,
+    boxChangedCount: answers.filter((answer) => answer.previousBox !== answer.nextBox).length,
+  }
+
+  const currentId = getCurrentCardId(session)
+  const currentIndex = currentId === null ? -1 : cardIds.indexOf(currentId)
+  if (currentIndex >= 0) {
+    return { activeSession: { ...updated, currentIndex }, lastResult }
+  }
+
+  const answeredIds = new Set(answers.map((answer) => answer.cardId))
+  const nextIndex = cardIds.findIndex((id) => !answeredIds.has(id))
+  if (nextIndex >= 0) {
+    return {
+      activeSession: { ...updated, currentIndex: nextIndex, phase: 'question' },
+      lastResult,
+    }
+  }
+
+  return {
+    activeSession: null,
+    lastResult: cardIds.length ? buildSessionResult(endSessionEarly(updated, now), cards) : lastResult,
   }
 }
