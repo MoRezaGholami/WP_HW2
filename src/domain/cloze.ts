@@ -50,9 +50,8 @@ export function validateClozeText(raw: string): ClozeParseResult {
     return { ok: false, message: 'متن باید حداقل یک جای‌خالی ]]پاسخ[[ داشته باشد.' }
   }
 
-  // Reject nested / overlapping markers that leave leftover opens after parse.
-  const rebuiltOpen = countOccurrences(text, OPEN_MARKER)
-  if (rebuiltOpen !== blanks.length) {
+  // Every marker must belong to a complete, non-nested blank.
+  if (openCount !== blanks.length) {
     return { ok: false, message: 'قالب جای‌خالی نامعتبر است.' }
   }
 
@@ -106,7 +105,7 @@ export interface ClozeSyncResult {
 
 /**
  * Create or update cloze-derived cards.
- * Remaining blanks keep the same card id / box / nextReviewAt by blankIndex.
+ * Match unchanged answers in occurrence order so another blank can move around them.
  */
 export function syncClozeSource(options: {
   deckId: string
@@ -133,18 +132,23 @@ export function syncClozeSource(options: {
 
   const previous = options.existingCards
     .filter((card) => card.cloze?.sourceId === sourceId)
-    .slice()
-    .sort((a, b) => (a.cloze?.blankIndex ?? 0) - (b.cloze?.blankIndex ?? 0))
+    .sort((a, b) => (b.cloze?.blankIndex ?? 0) - (a.cloze?.blankIndex ?? 0))
 
-  const byIndex = new Map(previous.map((card) => [card.cloze?.blankIndex ?? -1, card]))
+  const byAnswer = new Map<string, Flashcard[]>()
+  for (const card of previous) {
+    const answer = card.answer.trim()
+    const matches = byAnswer.get(answer) ?? []
+    matches.push(card)
+    byAnswer.set(answer, matches)
+  }
   const nextCards: Flashcard[] = []
   const createdCardIds: string[] = []
   const preservedCardIds: string[] = []
 
   for (const blank of parsed.blanks) {
-    const existing = byIndex.get(blank.index)
     const question = buildClozeQuestion(parsed.text, blank.index)
     const answer = blank.answer
+    const existing = byAnswer.get(answer)?.pop()
 
     if (existing) {
       preservedCardIds.push(existing.id)
@@ -159,7 +163,6 @@ export function syncClozeSource(options: {
           sourceText: parsed.text,
         },
       })
-      byIndex.delete(blank.index)
     } else {
       const id = createId('card')
       createdCardIds.push(id)
@@ -181,7 +184,7 @@ export function syncClozeSource(options: {
     }
   }
 
-  const removedCardIds = [...byIndex.values()].map((card) => card.id)
+  const removedCardIds = [...byAnswer.values()].flat().map((card) => card.id)
 
   return {
     source,
