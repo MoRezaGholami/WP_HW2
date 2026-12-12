@@ -1,4 +1,4 @@
-import { sanitizeAppData } from '@/storage/guards'
+import { parseImportCollections } from '@/storage/guards'
 import type { AppData, ClozeSource, Deck, Flashcard } from '@/types'
 
 export const EXPORT_FORMAT_VERSION = 1 as const
@@ -47,7 +47,7 @@ export function serializeExport(data: AppData): string {
 export function parseImportJson(text: string): ImportResult {
   let parsed: unknown
   try {
-    parsed = JSON.parse(text) as unknown
+    parsed = JSON.parse(text)
   } catch {
     return { ok: false, message: 'فایل JSON معتبر نیست.' }
   }
@@ -56,39 +56,25 @@ export function parseImportJson(text: string): ImportResult {
     return { ok: false, message: 'ساختار فایل نامعتبر است.' }
   }
 
-  const candidate = {
-    version: 1,
-    decks: parsed.decks,
-    cards: parsed.cards,
-    clozeSources: Array.isArray(parsed.clozeSources) ? parsed.clozeSources : [],
-    settings: { useMinuteIntervals: false, defaultTimedMode: false },
-    activeSession: null,
-    lastResult: null,
+  if (
+    (parsed.version !== undefined && parsed.version !== EXPORT_FORMAT_VERSION) ||
+    (parsed.format !== undefined && parsed.format !== 'leitner-box-export')
+  ) {
+    return { ok: false, message: 'قالب یا نسخهٔ فایل پشتیبانی نمی‌شود.' }
   }
 
   if (!Array.isArray(parsed.decks) || !Array.isArray(parsed.cards)) {
     return { ok: false, message: 'فایل باید آرایهٔ decks و cards داشته باشد.' }
   }
 
-  if (parsed.decks.length === 0 && parsed.cards.length === 0) {
-    return { ok: false, message: 'فایل خالی است؛ ورودی رد شد.' }
+  const sources = parsed.clozeSources
+  if (sources !== undefined && !Array.isArray(sources)) {
+    return { ok: false, message: 'clozeSources باید آرایه باشد.' }
   }
 
-  const sanitized = sanitizeAppData(candidate)
-
-  if (sanitized.decks.length === 0) {
-    return { ok: false, message: 'هیچ مجموعه معتبری در فایل پیدا نشد.' }
+  const collections = parseImportCollections(parsed.decks, parsed.cards, sources ?? [])
+  if (!collections) {
+    return { ok: false, message: 'مجموعه‌ها، کارت‌ها یا جای‌خالی‌های فایل نامعتبرند؛ دادهٔ فعلی تغییر نکرد.' }
   }
-
-  // If every card was dropped as invalid/orphan, still allow decks-only import.
-  if (parsed.cards.length > 0 && sanitized.cards.length === 0) {
-    return { ok: false, message: 'کارت‌های فایل نامعتبر بودند؛ داده فعلی تغییر نکرد.' }
-  }
-
-  return {
-    ok: true,
-    decks: sanitized.decks,
-    cards: sanitized.cards,
-    clozeSources: sanitized.clozeSources,
-  }
+  return { ok: true, ...collections }
 }

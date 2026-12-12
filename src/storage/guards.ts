@@ -14,6 +14,8 @@ import type {
   WrittenMistake,
 } from '@/types'
 import { DEFAULT_SETTINGS, createEmptyAppData } from '@/types'
+import { buildClozeQuestion, validateClozeText } from '@/domain/cloze'
+import { validateDeckName } from '@/domain/validation'
 
 /**
  * Known LocalStorage read failure points:
@@ -328,6 +330,100 @@ function dedupeById<T extends { id: string }>(items: T[]): T[] {
     result.push(item)
   }
   return result
+}
+
+function matchesImportedFields(raw: unknown, parsed: object): boolean {
+  if (!isRecord(raw)) {
+    return false
+  }
+  return Object.entries(parsed).every(([key, value]) => {
+    if (key === 'cloze' && isRecord(value)) {
+      return matchesImportedFields(raw[key], value)
+    }
+    return raw[key] === value
+  })
+}
+
+function hasImportDates(item: { createdAt: string; updatedAt: string; nextReviewAt?: string }): boolean {
+  const isoDateTime = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d+)?(?:Z|[+-]\d{2}:\d{2})$/
+  return (
+    isoDateTime.test(item.createdAt) &&
+    isoDateTime.test(item.updatedAt) &&
+    (item.nextReviewAt === undefined || isoDateTime.test(item.nextReviewAt))
+  )
+}
+
+export function parseImportCollections(
+  rawDecks: readonly unknown[],
+  rawCards: readonly unknown[],
+  rawSources: readonly unknown[],
+): Pick<AppData, 'decks' | 'cards' | 'clozeSources'> | null {
+  const decks: Deck[] = []
+  const deckIds = new Set<string>()
+  for (const raw of rawDecks) {
+    const deck = parseDeck(raw, '')
+    if (
+      !deck || !matchesImportedFields(raw, deck) || !hasImportDates(deck) ||
+      deckIds.has(deck.id) || !validateDeckName(deck.name, decks).ok
+    ) {
+      return null
+    }
+    decks.push(deck)
+    deckIds.add(deck.id)
+  }
+
+  const sources = new Map<string, { source: ClozeSource; answers: string[]; used: Set<number> }>()
+  for (const raw of rawSources) {
+    const source = parseClozeSource(raw, '')
+    if (
+      !source || !matchesImportedFields(raw, source) || !hasImportDates(source) ||
+      sources.has(source.id) || !deckIds.has(source.deckId)
+    ) {
+      return null
+    }
+    const parsedText = validateClozeText(source.text)
+    if (!parsedText.ok || parsedText.text !== source.text) {
+      return null
+    }
+    sources.set(source.id, {
+      source,
+      answers: parsedText.blanks.map((blank) => blank.answer),
+      used: new Set(),
+    })
+  }
+
+  const cards: Flashcard[] = []
+  const cardIds = new Set<string>()
+  for (const raw of rawCards) {
+    const card = parseFlashcard(raw, '')
+    if (
+      !card || !isRecord(raw) || !matchesImportedFields(raw, card) || !hasImportDates(card) ||
+      cardIds.has(card.id) || !deckIds.has(card.deckId)
+    ) {
+      return null
+    }
+    if (card.cloze) {
+      const { sourceId, sourceText, blankIndex } = card.cloze
+      const entry = sources.get(sourceId)
+      if (
+        !entry || entry.source.deckId !== card.deckId || entry.source.text !== sourceText ||
+        entry.answers[blankIndex] !== card.answer || entry.used.has(blankIndex) ||
+        card.question !== buildClozeQuestion(sourceText, blankIndex)
+      ) {
+        return null
+      }
+      entry.used.add(blankIndex)
+    } else if (raw.cloze !== undefined) {
+      return null
+    }
+    cards.push(card)
+    cardIds.add(card.id)
+  }
+
+  if ([...sources.values()].some(({ answers, used }) => answers.length !== used.size)) {
+    return null
+  }
+  return { decks, cards, clozeSources: [...sources.values()].map(({ source }) => source) }
 }
 
 export function sanitizeAppData(raw: unknown): AppData {
