@@ -89,7 +89,7 @@ export function AllCardsPage() {
         </div>
       </div>
 
-      <div className="surface stack">
+      <div className="surface filter-panel">
         <label className="field">
           <span>جستجو در سؤال یا پاسخ</span>
           <input
@@ -110,8 +110,8 @@ export function AllCardsPage() {
             <option value="not-due">سررسیدنشده</option>
           </select>
         </label>
-        <p className="muted" style={{ margin: 0 }}>
-          نمایش {visible.length} از {data.cards.length} کارت (فیلتر فقط نمای مشتق است)
+        <p className="muted filter-count">
+          نمایش {visible.length} از {data.cards.length} کارت
         </p>
       </div>
 
@@ -152,14 +152,16 @@ export function AllCardsPage() {
           {visible.map(({ card, deckName, due }) => (
             <li key={card.id} className="surface list-item">
               <div className="stack" style={{ flex: 1 }}>
-                <strong>{card.question}</strong>
-                <p className="muted" style={{ margin: 0 }}>
+                <strong dir="auto">{card.question}</strong>
+                <p className="muted" dir="auto" style={{ margin: 0 }}>
                   {card.answer}
                 </p>
                 <div className="row">
                   <span className="badge">{deckName}</span>
                   <span className="badge">جعبه {card.box}</span>
-                  <span className="badge">{due ? 'سررسید شده' : 'موعد نرسیده'}</span>
+                  <span className={`badge${due ? ' badge-ready' : ''}`}>
+                    {due ? 'سررسید شده' : 'موعد نرسیده'}
+                  </span>
                 </div>
               </div>
               <Link className="btn btn-secondary" to={`/decks/${card.deckId}`}>

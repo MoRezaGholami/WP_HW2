@@ -24,11 +24,10 @@ export function SettingsPage() {
         <h1>تنظیمات</h1>
       </div>
 
-      <div className="surface stack">
-        <label className="row" style={{ justifyContent: 'space-between' }}>
+      <div className="surface">
+        <label className="setting-item">
           <span>
-            حالت آزمایشی فاصله‌ها
-            <br />
+            <strong>حالت آزمایشی فاصله‌ها</strong>
             <span className="muted">به‌جای روز، فاصله مرور بر حسب دقیقه محاسبه شود.</span>
           </span>
           <input
@@ -40,10 +39,9 @@ export function SettingsPage() {
           />
         </label>
 
-        <label className="row" style={{ justifyContent: 'space-between' }}>
+        <label className="setting-item">
           <span>
-            شروع جلسه به‌صورت زمان‌دار
-            <br />
+            <strong>شروع جلسه به‌صورت زمان‌دار</strong>
             <span className="muted">اگر از لینک معمولی وارد شوید، پیش‌فرض زمان‌دار باشد (۱۵ ثانیه برای هر کارت).</span>
           </span>
           <input

@@ -1,19 +1,23 @@
 :root {
-  --color-bg: #f3efe6;
-  --color-surface: #fffdf8;
-  --color-ink: #1c2420;
-  --color-muted: #5c6b63;
-  --color-border: #d7ddd7;
-  --color-primary: #1f4b3a;
-  --color-primary-contrast: #f4faf6;
-  --color-accent: #c45c26;
-  --color-danger: #9b2c2c;
-  --color-success: #2f6b4f;
-  --color-warning: #b7791f;
-  --color-focus: #2b6cb0;
-  --color-warning-soft: rgb(183 121 31 / 16%);
-  --color-danger-soft: rgb(155 44 44 / 10%);
-  --color-success-soft: rgb(47 107 79 / 12%);
+  --color-bg: #f4f3ec;
+  --color-surface: #fffefa;
+  --color-ink: #182b26;
+  --color-muted: #52635b;
+  --color-border: #d7ded4;
+  --color-primary: #25604e;
+  --color-primary-contrast: #fffefa;
+  --color-deep: #153630;
+  --color-deep-raised: #234a40;
+  --color-mint: #cce5cf;
+  --color-accent: #f1cf85;
+  --color-danger: #943d37;
+  --color-success: #285d43;
+  --color-warning: #795116;
+  --color-focus: #40826e;
+  --color-warning-soft: #fbefd5;
+  --color-danger-soft: #f9eae5;
+  --color-success-soft: #e4f0e2;
+  --color-field: #fbfcf8;
 
   --space-1: 0.25rem;
   --space-2: 0.5rem;
@@ -29,14 +33,15 @@
   --font-size-lg: 1.25rem;
   --font-size-xl: 1.75rem;
   --font-size-2xl: 2.25rem;
-  --line-height: 1.6;
+  --line-height: 1.65;
 
-  --radius-sm: 0.375rem;
-  --radius-md: 0.75rem;
-  --shadow-sm: 0 1px 2px rgb(28 36 32 / 8%);
-  --shadow-md: 0 8px 24px rgb(28 36 32 / 10%);
-  --max-width: 72rem;
-  --study-max-width: 40rem;
+  --radius-sm: 0.625rem;
+  --radius-md: 1rem;
+  --radius-lg: 1.5rem;
+  --shadow-sm: 0 2px 6px rgb(21 54 48 / 5%);
+  --shadow-md: 0 10px 24px rgb(21 54 48 / 10%);
+  --max-width: 70rem;
+  --study-max-width: 43rem;
   --transition: 160ms ease;
   --transition-slow: 280ms ease;
 }

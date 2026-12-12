@@ -12,7 +12,8 @@ export function Layout() {
       <header className="app-header">
         <div className="app-header-inner">
           <NavLink to="/" className="brand">
-            جعبه لایتنر
+            <span className="brand-mark" aria-hidden="true" />
+            <span>جعبه لایتنر</span>
           </NavLink>
           <nav className="nav" aria-label="اصلی">
             {links.map((link) => (

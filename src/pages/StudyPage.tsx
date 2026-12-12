@@ -259,15 +259,15 @@ export function StudyPage() {
       <div className="page-header">
         <div className="stack">
           <h1>
-            {written ? 'آزمون نوشتاری' : 'جلسه مطالعه'} — {deck.name}
+            {written ? 'آزمون نوشتاری' : 'جلسه مطالعه'} — <bdi>{deck.name}</bdi>
           </h1>
           <div className="row">
             <span className="badge">
               کارت {Math.min(answered + (session.phase === 'answer' && written ? 0 : 1), total)} از{' '}
               {total}
             </span>
-            <span className="badge">درست: {session.correctCount}</span>
-            <span className="badge">غلط: {session.incorrectCount}</span>
+            <span className="badge badge-ready">درست: {session.correctCount}</span>
+            <span className="badge badge-danger">غلط: {session.incorrectCount}</span>
             <span className="badge">باقی‌مانده: {remaining}</span>
             {timed ? <span className="badge">زمان‌دار</span> : null}
             {written ? <span className="badge">نوشتاری</span> : null}
@@ -278,13 +278,15 @@ export function StudyPage() {
         </button>
       </div>
 
+      <progress className="study-progress" value={answered} max={total} aria-label="پیشرفت جلسه" />
+
       {session.mode === 'normal' ? (
         <div className="row">
           <button type="button" className="btn btn-secondary" disabled={!canUndo} onClick={handleUndo}>
-            بازگردانی (Undo)
+            بازگردانی
           </button>
           <button type="button" className="btn btn-secondary" disabled={!canRedo} onClick={handleRedo}>
-            اعمال دوباره (Redo)
+            اعمال دوباره
           </button>
         </div>
       ) : null}
@@ -328,7 +330,7 @@ export function StudyPage() {
                 ? 'سؤال'
                 : 'پاسخ'}
           </p>
-          <p className="study-card-body">
+          <p className="study-card-body" dir="auto">
             {written
               ? currentCard.question
               : session.phase === 'question'
@@ -343,16 +345,15 @@ export function StudyPage() {
           {written && session.phase === 'answer' && lastWrittenAnswer ? (
             <div className="stack" style={{ justifyItems: 'center' }}>
               <p className="muted study-card-meta">
-                پاسخ شما: {lastWrittenAnswer.userAnswer || '—'}
+                پاسخ شما: <bdi>{lastWrittenAnswer.userAnswer || '—'}</bdi>
               </p>
-              <p className="study-card-meta">پاسخ درست: {currentCard.answer}</p>
+              <p className="study-card-meta">پاسخ درست: <bdi>{currentCard.answer}</bdi></p>
             </div>
           ) : null}
           {!written && session.phase === 'answer' ? (
             <p className="muted study-card-meta">
-              {currentCard.cloze
-                ? `پاسخ جای‌خالی: ${currentCard.answer}`
-                : `سؤال: ${currentCard.question}`}
+              {currentCard.cloze ? 'پاسخ جای‌خالی: ' : 'سؤال: '}
+              <bdi>{currentCard.cloze ? currentCard.answer : currentCard.question}</bdi>
             </p>
           ) : null}
         </div>
@@ -393,11 +394,11 @@ export function StudyPage() {
             نمایش پاسخ
           </button>
         ) : (
-          <div className="row">
+          <div className="study-answer-actions">
             <button type="button" className="btn" onClick={() => handleAnswer(true)}>
               بلد بودم
             </button>
-            <button type="button" className="btn btn-accent" onClick={() => handleAnswer(false)}>
+            <button type="button" className="btn btn-danger" onClick={() => handleAnswer(false)}>
               بلد نبودم
             </button>
           </div>

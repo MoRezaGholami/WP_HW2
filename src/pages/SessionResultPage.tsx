@@ -48,18 +48,36 @@ export function SessionResultPage() {
       </div>
 
       <div className="surface stack">
-        <div className="row">
-          <span className="badge">درست: {result.correctCount}</span>
-          <span className="badge">غلط: {result.incorrectCount}</span>
-          <span className="badge">موفقیت: {result.successPercent}٪</span>
-          <span className="badge">مدت: {formatDuration(result.durationMs)}</span>
+        <dl className="result-stats">
+          <div className="result-success">
+            <dt>موفقیت</dt>
+            <dd>{result.successPercent}٪</dd>
+          </div>
+          <div>
+            <dt>درست</dt>
+            <dd>{result.correctCount}</dd>
+          </div>
+          <div>
+            <dt>غلط</dt>
+            <dd>{result.incorrectCount}</dd>
+          </div>
+          <div>
+            <dt>مدت</dt>
+            <dd>{formatDuration(result.durationMs)}</dd>
+          </div>
           {result.mode !== 'written' ? (
-            <span className="badge">تغییر جعبه: {result.boxChangedCount}</span>
+            <div>
+              <dt>تغییر جعبه</dt>
+              <dd>{result.boxChangedCount}</dd>
+            </div>
           ) : null}
           {result.mode === 'timed' ? (
-            <span className="badge">اتمام زمان: {result.timedOutCount}</span>
+            <div>
+              <dt>اتمام زمان</dt>
+              <dd>{result.timedOutCount}</dd>
+            </div>
           ) : null}
-        </div>
+        </dl>
         <p className="muted" style={{ margin: 0 }}>
           پاسخ داده‌شده: {result.totalAnswered}
           {result.mode === 'written' ? ' · جعبه و زمان مرور تغییر نکرده است' : ''}
